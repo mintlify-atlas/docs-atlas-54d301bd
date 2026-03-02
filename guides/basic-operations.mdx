@@ -1,0 +1,299 @@
+---
+title: 'Basic CRUD Operations'
+description: 'Learn how to perform create, read, update, and delete operations on IndexedDB object stores'
+---
+
+This guide covers the fundamental CRUD (Create, Read, Update, Delete) operations you'll use to interact with IndexedDB object stores using Effect IndexedDB.
+
+## What You'll Learn
+
+By the end of this guide, you'll know how to:
+- Add new records to an object store
+- Retrieve records by key
+- Update existing records
+- Delete records
+- Query multiple records at once
+
+## Prerequisites
+
+Before starting, make sure you have:
+- A database service configured (see [Quick Start](../quickstart))
+- An object store service set up
+- A basic understanding of Effect's generator syntax
+
+## Adding Records
+
+Use the `add` method to insert new records into an object store. The method returns the key of the newly created record.
+
+```typescript
+import { Effect } from "effect"
+
+const program = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Add a new contact
+  const contactId = yield* contactStore.add({
+    name: "Alice",
+    email: "alice@example.com",
+    createdAt: new Date().toISOString()
+  })
+  
+  console.log(`Contact created with ID: ${contactId}`)
+  return contactId
+})
+```
+
+<Note>
+  When using `autoIncrement: true` in your object store configuration, you don't need to provide the key field. IndexedDB will generate it automatically.
+</Note>
+
+### Adding Multiple Records
+
+You can batch multiple `add` operations in a single transaction:
+
+```typescript
+const addMultipleContacts = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  const contacts = [
+    { name: "Alice", email: "alice@example.com", createdAt: new Date().toISOString() },
+    { name: "Bob", email: "bob@example.com", createdAt: new Date().toISOString() },
+    { name: "Charlie", email: "charlie@example.com", createdAt: new Date().toISOString() }
+  ]
+  
+  // Add all contacts in a single transaction
+  const contactIds = yield* Effect.all(
+    contacts.map((contact) => contactStore.add(contact))
+  )
+  
+  return contactIds // [1, 2, 3]
+})
+```
+
+## Retrieving Records
+
+The `get` method retrieves a single record by its key. It returns `undefined` if no record is found.
+
+```typescript
+const getContact = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Get contact by ID
+  const contact = yield* contactStore.get<Contact>(1)
+  
+  if (contact) {
+    console.log(`Found: ${contact.name}`)
+  } else {
+    console.log("Contact not found")
+  }
+  
+  return contact
+})
+```
+
+### Retrieving All Records
+
+Use `getAll` to retrieve multiple records at once:
+
+```typescript
+const getAllContacts = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Get all contacts
+  const allContacts = yield* contactStore.getAll<Contact>()
+  
+  console.log(`Found ${allContacts.length} contacts`)
+  return allContacts
+})
+```
+
+You can also limit the number of records returned:
+
+```typescript
+// Get first 10 contacts
+const firstTenContacts = yield* contactStore.getAll<Contact>(undefined, 10)
+```
+
+## Updating Records
+
+The `put` method updates an existing record or creates a new one if it doesn't exist. Unlike `add`, `put` will overwrite existing records.
+
+```typescript
+const updateContact = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Update an existing contact
+  const updatedKey = yield* contactStore.put({
+    id: 1,
+    name: "Alice Smith", // Updated name
+    email: "alice.smith@example.com", // Updated email
+    createdAt: "2024-01-01T00:00:00Z"
+  })
+  
+  return updatedKey // Returns the key (1)
+})
+```
+
+<Warning>
+  The `put` method replaces the entire record. Make sure to include all fields, or you may lose data. To perform partial updates, first retrieve the record, modify it, then put it back.
+</Warning>
+
+### Partial Updates Pattern
+
+For partial updates, use the get-modify-put pattern:
+
+```typescript
+const partialUpdate = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Get the existing contact
+  const contact = yield* contactStore.get<Contact>(1)
+  
+  if (!contact) {
+    return yield* Effect.fail(new Error("Contact not found"))
+  }
+  
+  // Update only specific fields
+  const updatedKey = yield* contactStore.put({
+    ...contact,
+    email: "newemail@example.com" // Only update email
+  })
+  
+  return updatedKey
+})
+```
+
+## Deleting Records
+
+Use the `delete` method to remove records from the object store.
+
+### Delete by Key
+
+```typescript
+const deleteContact = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Delete contact with ID 1
+  yield* contactStore.delete(1)
+  
+  console.log("Contact deleted")
+})
+```
+
+### Delete Multiple Records
+
+You can delete multiple records using a key range:
+
+```typescript
+const deleteMultiple = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Delete contacts with IDs 1-10
+  const range = IDBKeyRange.bound(1, 10)
+  yield* contactStore.delete(range)
+  
+  console.log("Multiple contacts deleted")
+})
+```
+
+## Clearing All Records
+
+To remove all records from an object store, use the `clear` method:
+
+```typescript
+const clearAllContacts = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Remove all contacts
+  yield* contactStore.clear()
+  
+  console.log("All contacts cleared")
+})
+```
+
+<Warning>
+  The `clear` method permanently removes all records from the object store. This operation cannot be undone. Use with caution, especially in production environments.
+</Warning>
+
+## Complete Example
+
+Here's a complete example that demonstrates all CRUD operations:
+
+```typescript
+import { Effect, Layer } from "effect"
+import { IDBDatabaseService, TaggedIDBObjectStoreService } from "effect-indexeddb"
+
+interface Contact {
+  id?: number
+  name: string
+  email: string
+  createdAt: string
+}
+
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_email", keyPath: "email" },
+        { name: "by_name", keyPath: "name" }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+
+const AppDatabase = IDBDatabaseService.makeLive({
+  name: "app-database",
+  version: 1,
+  autoObjectStores: [ContactObjectStore]
+})
+
+const crudOperations = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // CREATE: Add a new contact
+  const contactId = yield* contactStore.add({
+    name: "Alice",
+    email: "alice@example.com",
+    createdAt: new Date().toISOString()
+  })
+  
+  // READ: Get the contact
+  const contact = yield* contactStore.get<Contact>(contactId)
+  console.log("Retrieved:", contact)
+  
+  // UPDATE: Modify the contact
+  if (contact) {
+    yield* contactStore.put({
+      ...contact,
+      email: "alice.updated@example.com"
+    })
+  }
+  
+  // DELETE: Remove the contact
+  yield* contactStore.delete(contactId)
+  
+  return { contactId, contact }
+})
+
+// Run the program
+Effect.runPromise(
+  crudOperations.pipe(
+    Effect.provide(
+      Layer.provide(
+        ContactObjectStore.WithReadWrite,
+        AppDatabase
+      )
+    )
+  )
+)
+```
+
+## Next Steps
+
+- Learn about [creating tagged stores](/guides/tagged-stores) to add custom methods
+- Explore [working with indexes](/guides/indexes) for efficient querying
+- Understand [schema migrations](/guides/migrations) for database upgrades

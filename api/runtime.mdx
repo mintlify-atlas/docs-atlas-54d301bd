@@ -1,0 +1,177 @@
+---
+title: 'createDatabaseRuntime'
+description: 'Create a persistent IndexedDB connection for use outside of Effect runtime'
+---
+
+## Overview
+
+The `createDatabaseRuntime` utility creates an application-level ManagedRuntime with a persistent IndexedDB connection. This is particularly useful for Single Page Applications (SPAs) where you want to establish a database connection once at application startup and reuse it throughout the application lifecycle.
+
+## Signature
+
+```typescript
+const createDatabaseRuntime: (config: IDBDatabaseConfig) => ManagedRuntime.ManagedRuntime<IDBDatabaseService, IDBDatabaseOpenError>
+```
+
+## Parameters
+
+### config: IDBDatabaseConfig
+
+The configuration object for your IndexedDB database.
+
+<ParamField path="name" type="string" required>
+  The name of the database
+</ParamField>
+
+<ParamField path="version" type="number">
+  Database version. If omitted:
+  - Creates a new database with version `1` if the database doesn't exist
+  - Opens the latest version if the database already exists
+</ParamField>
+
+<ParamField path="autoObjectStores" type="Array<IDBObjectStoreConfig | { Config: IDBObjectStoreConfig }>">
+  Array of object store configurations to include in the automatic upgrade process via `upgradeService.autoGenerateObjectStores`
+</ParamField>
+
+<ParamField path="onUpgradeNeeded" type="function">
+  Function that returns a record of effects for each database version describing schema changes (object stores and their indices).
+  
+  If an effect is not provided for a version, the upgrade service will automatically create any object stores defined in `autoObjectStores`.
+</ParamField>
+
+## Returns
+
+Returns a `ManagedRuntime` that provides the `IDBDatabaseService`. This runtime manages the database connection lifecycle, automatically opening the connection when needed and closing it when the runtime is disposed.
+
+## Usage
+
+### Basic Example
+
+Create a runtime with a simple database configuration:
+
+```typescript
+import { createDatabaseRuntime } from "effect-indexeddb"
+
+const appRuntime = createDatabaseRuntime({
+  name: "my-app-db",
+  version: 1
+})
+```
+
+### With Auto Object Stores
+
+Create a runtime with automatically managed object stores:
+
+```typescript
+import { createDatabaseRuntime } from "effect-indexeddb"
+import { TaggedIDBObjectStoreService } from "effect-indexeddb"
+
+interface User {
+  id?: number
+  name: string
+  email: string
+}
+
+class UserStore extends TaggedIDBObjectStoreService<UserStore, User>()()
+  "@app/UserStore",
+  {
+    storeConfig: {
+      name: "users",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_email", keyPath: "email" }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+
+const appRuntime = createDatabaseRuntime({
+  name: "my-app-db",
+  version: 1,
+  autoObjectStores: [UserStore]
+})
+```
+
+### Using the Runtime in Your Application
+
+Once created, you can use the runtime to execute effects throughout your application:
+
+```typescript
+import { Effect } from "effect"
+
+// Define your database operations
+const getUserById = (id: number) =>
+  Effect.gen(function* () {
+    const userStore = yield* UserStore
+    return yield* userStore.get(id)
+  })
+
+// Execute using the runtime
+const user = await appRuntime.runPromise(
+  getUserById(1).pipe(
+    Effect.provide(UserStore.WithReadOnly)
+  )
+)
+```
+
+### In a React Application
+
+Create the runtime once at the top level:
+
+```typescript
+// app-runtime.ts
+import { createDatabaseRuntime } from "effect-indexeddb"
+
+export const appRuntime = createDatabaseRuntime({
+  name: "my-app-db",
+  version: 1,
+  autoObjectStores: [UserStore, NotesStore]
+})
+
+// App.tsx
+import { appRuntime } from "./app-runtime"
+import { Effect } from "effect"
+
+function App() {
+  const loadData = async () => {
+    const data = await appRuntime.runPromise(
+      yourEffect.pipe(
+        Effect.provide(yourLayers)
+      )
+    )
+  }
+  
+  // Use loadData in your components...
+}
+```
+
+## Key Benefits
+
+<CardGroup cols={2}>
+  <Card title="Persistent Connection" icon="plug">
+    The database connection is established once and reused across your application, avoiding repeated connection overhead.
+  </Card>
+  
+  <Card title="Non-Effect Environments" icon="code">
+    Works in contexts not controlled by Effect runtime, such as React component lifecycle methods or event handlers.
+  </Card>
+  
+  <Card title="Managed Lifecycle" icon="recycle">
+    The ManagedRuntime handles connection cleanup automatically when disposed.
+  </Card>
+  
+  <Card title="SPA Optimized" icon="window">
+    Perfect for Single Page Applications where you want application-level database state.
+  </Card>
+</CardGroup>
+
+## Related
+
+- [IDBDatabaseService](database-service) - The database service layer
+- [TaggedIDBObjectStoreService](tagged-object-store) - Creating typed object stores
+- [Effect ManagedRuntime](https://effect.website/docs/runtime) - Learn more about ManagedRuntime
+
+<Note>
+  The database connection will be automatically closed when the page unloads. You can also manually dispose of the runtime by calling `appRuntime.dispose()` if needed.
+</Note>

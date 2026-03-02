@@ -1,0 +1,556 @@
+---
+title: 'Schema Migrations'
+description: 'Manage database schema changes and upgrades safely in IndexedDB'
+---
+
+Schema migrations allow you to evolve your database structure over time by adding object stores, modifying indexes, and transforming data. This guide shows you how to handle migrations safely and effectively.
+
+## What You'll Learn
+
+By the end of this guide, you'll know how to:
+- Understand version-based migrations
+- Use automatic schema generation
+- Write custom migration logic
+- Modify indexes across versions
+- Handle migration failures
+
+## How Migrations Work
+
+IndexedDB uses a version number to track schema changes. When you open a database with a higher version number than exists, IndexedDB triggers an upgrade process where you can modify the schema.
+
+Effect IndexedDB provides two approaches:
+1. **Automatic migrations** with `autoObjectStores`
+2. **Manual migrations** with `onUpgradeNeeded`
+
+## Automatic Migrations
+
+The simplest approach is to use `autoObjectStores`, which automatically creates and updates object stores and their indexes.
+
+```typescript
+import { IDBDatabaseService } from "effect-indexeddb"
+
+const AppDatabase = IDBDatabaseService.makeLive({
+  name: "app-database",
+  version: 1,
+  autoObjectStores: [ContactObjectStore, NotesObjectStore]
+})
+```
+
+When you bump the version number and modify store configurations, Effect IndexedDB will:
+- Create new object stores
+- Add new indexes
+- Remove deprecated indexes
+- Update index options (unique, multiEntry)
+
+### Version 1: Initial Schema
+
+```typescript
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email" }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+
+const AppDatabase = IDBDatabaseService.makeLive({
+  name: "app-database",
+  version: 1, // Initial version
+  autoObjectStores: [ContactObjectStore]
+})
+```
+
+### Version 2: Adding an Index
+
+```typescript
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email" },
+        { name: "by_createdAt", keyPath: "createdAt" } // New index
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+
+const AppDatabase = IDBDatabaseService.makeLive({
+  name: "app-database",
+  version: 2, // Bump version
+  autoObjectStores: [ContactObjectStore]
+})
+```
+
+<Note>
+  When users open version 2, Effect IndexedDB automatically adds the `by_createdAt` index without requiring custom migration code.
+</Note>
+
+### Version 3: Modifying Index Options
+
+```typescript
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email", options: { unique: true } }, // Now unique
+        { name: "by_createdAt", keyPath: "createdAt" }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+
+const AppDatabase = IDBDatabaseService.makeLive({
+  name: "app-database",
+  version: 3, // Bump version
+  autoObjectStores: [ContactObjectStore]
+})
+```
+
+Effect IndexedDB detects the option change and recreates the index with the new configuration.
+
+## Manual Migrations
+
+For complex migrations involving data transformations, use the `onUpgradeNeeded` callback:
+
+```typescript
+const AppDatabase = IDBDatabaseService.makeLive({
+  name: "app-database",
+  version: 2,
+  autoObjectStores: [ContactObjectStore, NotesObjectStore],
+  onUpgradeNeeded: (upgradeService) => ({
+    1: upgradeService.autoGenerateObjectStores, // Use auto-migration for version 1
+    2: Effect.gen(function*() {
+      // Custom migration for version 2
+      yield* upgradeService.autoGenerateObjectStores // First handle schema changes
+      
+      // Then perform data migrations
+      const contacts = yield* upgradeService.objectStore("contacts")
+      const allContacts = yield* contacts.getAll<Contact>()
+      
+      // Add timestamps to existing contacts
+      yield* Effect.forEach(allContacts, (contact) =>
+        contacts.put({
+          ...contact,
+          createdAt: contact.createdAt || new Date().toISOString()
+        })
+      )
+    })
+  })
+})
+```
+
+### Migration Callback Structure
+
+The `onUpgradeNeeded` callback receives an `upgradeService` and returns a record mapping version numbers to Effects:
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  1: Effect.void,                              // Version 1 migration
+  2: upgradeService.autoGenerateObjectStores,  // Version 2 migration
+  3: Effect.gen(function*() { /* ... */ })     // Version 3 migration
+})
+```
+
+<Note>
+  If you don't provide a migration effect for a version, Effect IndexedDB automatically runs `autoGenerateObjectStores` when `autoObjectStores` is configured. This is different from standard IndexedDB behavior.
+</Note>
+
+## Upgrade Service API
+
+The `upgradeService` provides methods for schema modifications:
+
+### autoGenerateObjectStores
+
+Automatically creates or updates object stores based on `autoObjectStores` config:
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  1: upgradeService.autoGenerateObjectStores
+})
+```
+
+### createObjectStore
+
+Manually creates a new object store:
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  1: Effect.gen(function*() {
+    yield* upgradeService.createObjectStore(
+      "contacts",
+      { keyPath: "id", autoIncrement: true },
+      [
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email" }
+      ]
+    )
+  })
+})
+```
+
+### deleteObjectStore
+
+Removes an object store:
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  3: Effect.gen(function*() {
+    // Remove deprecated store
+    yield* upgradeService.deleteObjectStore("old_contacts")
+  })
+})
+```
+
+### objectStore
+
+Accesses an object store for data migrations:
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  2: Effect.gen(function*() {
+    const contacts = yield* upgradeService.objectStore("contacts")
+    
+    // Perform data migration
+    const allContacts = yield* contacts.getAll<OldContact>()
+    yield* Effect.forEach(allContacts, (contact) =>
+      contacts.put({
+        ...contact,
+        // Transform data
+        fullName: `${contact.firstName} ${contact.lastName}`
+      })
+    )
+  })
+})
+```
+
+### useTransaction
+
+Accesses the raw upgrade transaction:
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  2: Effect.gen(function*() {
+    yield* upgradeService.useTransaction((upgradeTxn) =>
+      Effect.sync(() => {
+        // Direct IndexedDB operations
+        const store = upgradeTxn.objectStore("contacts")
+        store.createIndex("by_custom", "customField")
+      })
+    )
+  })
+})
+```
+
+## Complete Migration Example
+
+Here's a complete example showing multiple migrations:
+
+```typescript
+import { Effect, Console } from "effect"
+import { IDBDatabaseService, TaggedIDBObjectStoreService } from "effect-indexeddb"
+
+interface Contact {
+  id?: number
+  name?: string // Deprecated in v3
+  firstName?: string // Added in v3
+  lastName?: string // Added in v3
+  email: string
+  createdAt: string
+}
+
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_firstName", keyPath: "firstName" },
+        { name: "by_lastName", keyPath: "lastName" },
+        { name: "by_email", keyPath: "email", options: { unique: true } },
+        { name: "by_createdAt", keyPath: "createdAt" }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+
+const AppDatabase = IDBDatabaseService.makeLive({
+  name: "app-database",
+  version: 3,
+  autoObjectStores: [ContactObjectStore],
+  
+  onUpgradeNeeded: (upgradeService) => ({
+    // Version 1: Initial schema with basic indexes
+    1: upgradeService.autoGenerateObjectStores,
+    
+    // Version 2: Add createdAt index
+    2: Effect.gen(function*() {
+      yield* upgradeService.autoGenerateObjectStores
+      yield* Console.log("Added createdAt index")
+    }),
+    
+    // Version 3: Split name into firstName and lastName
+    3: Effect.gen(function*() {
+      yield* upgradeService.autoGenerateObjectStores
+      yield* Console.log("Starting name split migration")
+      
+      const contacts = yield* upgradeService.objectStore("contacts")
+      const allContacts = yield* contacts.getAll<Contact>()
+      
+      yield* Effect.forEach(allContacts, (contact) =>
+        Effect.gen(function*() {
+          if (contact.name && !contact.firstName && !contact.lastName) {
+            const [firstName, ...lastNameParts] = contact.name.split(" ")
+            const lastName = lastNameParts.join(" ")
+            
+            yield* contacts.put({
+              ...contact,
+              firstName,
+              lastName,
+              name: undefined // Remove old field
+            })
+            
+            yield* Console.log(`Migrated: ${contact.name} -> ${firstName} ${lastName}`)
+          }
+        })
+      )
+      
+      yield* Console.log("Name split migration complete")
+    })
+  })
+})
+```
+
+## Index Auto-Migration Details
+
+When using `autoGenerateObjectStores`, Effect IndexedDB automatically handles:
+
+### Adding Indexes
+
+```typescript
+// Version 1
+indexes: [
+  { name: "by_name", keyPath: "name" }
+]
+
+// Version 2 - new index added automatically
+indexes: [
+  { name: "by_name", keyPath: "name" },
+  { name: "by_email", keyPath: "email" } // Auto-added
+]
+```
+
+### Removing Indexes
+
+```typescript
+// Version 2
+indexes: [
+  { name: "by_name", keyPath: "name" },
+  { name: "by_email", keyPath: "email" }
+]
+
+// Version 3 - old index removed automatically
+indexes: [
+  { name: "by_email", keyPath: "email" } // by_name auto-removed
+]
+```
+
+### Modifying Index Options
+
+```typescript
+// Version 2
+indexes: [
+  { name: "by_email", keyPath: "email" }
+]
+
+// Version 3 - index recreated with new options
+indexes: [
+  { name: "by_email", keyPath: "email", options: { unique: true } }
+]
+```
+
+### Changing KeyPath
+
+```typescript
+// Version 2
+indexes: [
+  { name: "by_name", keyPath: "name" }
+]
+
+// Version 3 - index recreated on new keyPath
+indexes: [
+  { name: "by_name", keyPath: "firstName" } // KeyPath changed
+]
+```
+
+<Warning>
+  Changing an index keyPath recreates the index. This is fine for empty databases, but existing data may not have the new field, resulting in sparse indexes.
+</Warning>
+
+## Migration Failures and Rollback
+
+If a migration fails, IndexedDB automatically rolls back all changes:
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  2: Effect.gen(function*() {
+    yield* upgradeService.autoGenerateObjectStores
+    
+    const contacts = yield* upgradeService.objectStore("contacts")
+    
+    // This will cause rollback if it fails
+    yield* Effect.fail(new Error("Migration failed"))
+    
+    // Changes above will be rolled back
+  })
+})
+```
+
+Handling migration errors:
+
+```typescript
+const program = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  return yield* contactStore.getAll<Contact>()
+}).pipe(
+  Effect.provide(
+    Layer.provide(
+      ContactObjectStore.WithReadOnly,
+      AppDatabase
+    )
+  ),
+  Effect.catchTag("IDBDatabaseOpenError", (error) =>
+    Effect.gen(function*() {
+      console.error("Database upgrade failed:", error.message)
+      // Handle migration failure
+      return yield* Effect.fail(error)
+    })
+  )
+)
+```
+
+## Best Practices
+
+1. **Always increment version**: Never reuse version numbers. Each schema change needs a unique version.
+
+2. **Test migrations thoroughly**: Test migrations with realistic data, including edge cases.
+
+3. **Use auto-migration when possible**: Let Effect IndexedDB handle index changes automatically.
+
+4. **Keep migrations small**: Break complex migrations into multiple versions.
+
+5. **Don't skip versions**: Define migrations for every version between old and new.
+
+6. **Log migration progress**: Use `Console.log` to track migration execution:
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  2: Effect.gen(function*() {
+    yield* Console.log("Starting migration to version 2")
+    yield* upgradeService.autoGenerateObjectStores
+    yield* Console.log("Schema updated")
+    // Data migration...
+    yield* Console.log("Migration to version 2 complete")
+  })
+})
+```
+
+7. **Handle missing fields**: When adding required fields, provide defaults for existing records:
+
+```typescript
+yield* Effect.forEach(allContacts, (contact) =>
+  contacts.put({
+    ...contact,
+    // Provide default for new required field
+    status: contact.status || "active"
+  })
+)
+```
+
+## Migration Patterns
+
+### Adding a Required Field
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  2: Effect.gen(function*() {
+    yield* upgradeService.autoGenerateObjectStores
+    
+    const contacts = yield* upgradeService.objectStore("contacts")
+    const allContacts = yield* contacts.getAll<Contact>()
+    
+    yield* Effect.forEach(allContacts, (contact) =>
+      contacts.put({
+        ...contact,
+        status: "active" // Add default value
+      })
+    )
+  })
+})
+```
+
+### Renaming a Field
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  2: Effect.gen(function*() {
+    yield* upgradeService.autoGenerateObjectStores
+    
+    const contacts = yield* upgradeService.objectStore("contacts")
+    const allContacts = yield* contacts.getAll<Contact>()
+    
+    yield* Effect.forEach(allContacts, (contact) =>
+      contacts.put({
+        ...contact,
+        emailAddress: contact.email, // Rename
+        email: undefined // Remove old field
+      })
+    )
+  })
+})
+```
+
+### Transforming Data
+
+```typescript
+onUpgradeNeeded: (upgradeService) => ({
+  2: Effect.gen(function*() {
+    yield* upgradeService.autoGenerateObjectStores
+    
+    const contacts = yield* upgradeService.objectStore("contacts")
+    const allContacts = yield* contacts.getAll<Contact>()
+    
+    yield* Effect.forEach(allContacts, (contact) =>
+      contacts.put({
+        ...contact,
+        // Transform format
+        email: contact.email.toLowerCase().trim()
+      })
+    )
+  })
+})
+```
+
+## Next Steps
+
+- Review [basic operations](/guides/basic-operations) for CRUD operations
+- Learn about [tagged stores](/guides/tagged-stores) for custom methods
+- Explore [working with indexes](/guides/indexes) for query optimization

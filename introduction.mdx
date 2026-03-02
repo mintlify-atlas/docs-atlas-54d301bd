@@ -1,0 +1,74 @@
+---
+title: Introduction to Effect IndexedDB
+description: An Effect TS wrapper for IndexedDB with powerful error handling and composability for local-first applications
+---
+
+# Introduction to Effect IndexedDB
+
+Effect IndexedDB is an Effect TS wrapper around the browser's IndexedDB API that provides better error context and composability for local-first use cases. It leverages Effect's powerful error handling, resource management, and transaction safety to make IndexedDB operations more predictable and maintainable.
+
+<Note>
+  This library is currently under development. Expect breaking changes and evolving APIs as the design and functionality are refined. Contributions and feedback are welcome!
+</Note>
+
+## What is Effect IndexedDB?
+
+Effect IndexedDB transforms the callback-based IndexedDB API into a functional, type-safe interface using Effect TS. It's designed to be "object store first," making it ergonomic to interact with object stores—similar to dexie.js but with Effect TS patterns.
+
+Instead of managing low-level database connections and transactions manually, you define your object stores and their schemas, then compose operations using Effect's powerful combinators.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Type-safe operations" icon="shield-check">
+    Define typed interfaces for your data and get full type safety across all database operations
+  </Card>
+  
+  <Card title="Effect-based error handling" icon="triangle-exclamation">
+    Comprehensive error types for every operation with rich context about what went wrong
+  </Card>
+  
+  <Card title="Resource management" icon="layer-group">
+    Automatic transaction and connection lifecycle management using Effect's Layer system
+  </Card>
+  
+  <Card title="Composable operations" icon="puzzle-piece">
+    Build complex multi-store operations by composing simple Effect primitives
+  </Card>
+  
+  <Card title="Tagged object stores" icon="tag">
+    Create reusable, tagged services for each object store with custom methods
+  </Card>
+  
+  <Card title="Automatic schema migrations" icon="arrows-rotate">
+    Auto-manage object stores and indexes across database versions
+  </Card>
+</CardGroup>
+
+## How it works
+
+Effect IndexedDB follows an object-store-first approach:
+
+1. **Define your data structure** - Create TypeScript interfaces for your data
+2. **Create tagged object stores** - Use `TaggedIDBObjectStoreService` to define stores with schemas and custom methods
+3. **Configure your database** - Set up a database layer with `IDBDatabaseService.makeLive()`
+4. **Compose operations** - Write programs using Effect generators that compose database operations
+5. **Provide dependencies** - Run your program by providing the required layers
+
+All database connections, transactions, and resource cleanup are handled automatically through Effect's Layer system.
+
+## Next steps
+
+<CardGroup cols={3}>
+  <Card title="Quick start" icon="rocket" href="quickstart">
+    Get up and running with a working example in minutes
+  </Card>
+  
+  <Card title="Core concepts" icon="book" href="concepts/database-service">
+    Learn about object stores, transactions, and layers
+  </Card>
+  
+  <Card title="API reference" icon="code" href="api/database-service">
+    Explore the complete API documentation
+  </Card>
+</CardGroup>

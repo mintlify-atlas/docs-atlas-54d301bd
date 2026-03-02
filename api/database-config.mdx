@@ -1,0 +1,366 @@
+---
+title: Database Configuration
+description: IDBDatabaseConfig type reference and upgrade configuration
+---
+
+## IDBDatabaseConfig
+
+Configuration type for creating an IndexedDB database.
+
+```typescript
+type IDBDatabaseConfig = {
+  name: string
+  version?: number
+  autoObjectStores?: Array<IDBObjectStoreConfig | { Config: IDBObjectStoreConfig }>
+  onUpgradeNeeded?: (
+    upgradeService: UpgradeService
+  ) => Record<number, Effect.Effect<any, any, never>>
+}
+```
+
+### Properties
+
+<ParamField path="name" type="string" required>
+  The name of the database.
+
+  **Example:**
+  ```typescript
+  { name: "my-application-db" }
+  ```
+</ParamField>
+
+<ParamField path="version" type="number">
+  Database version number. Must be a positive integer.
+
+  **Behavior:**
+  - If omitted and database doesn't exist: creates a new database with version `1`
+  - If omitted and database exists: opens the latest version of the database
+  - If specified and greater than current version: triggers upgrade process
+
+  **Example:**
+  ```typescript
+  { name: "my-db", version: 2 }
+  ```
+</ParamField>
+
+<ParamField path="autoObjectStores" type="Array<IDBObjectStoreConfig | { Config: IDBObjectStoreConfig }>">
+  Array of object store configurations to be automatically created or updated during database upgrades.
+
+  When no `onUpgradeNeeded` handler is provided for a version, or when `autoGenerateObjectStores` is called explicitly, these stores will be:
+  - Created if they don't exist
+  - Updated with new indexes if they exist
+  - Validated and recreated if index configurations change
+
+  **Example:**
+  ```typescript
+  {
+    name: "my-db",
+    version: 1,
+    autoObjectStores: [
+      {
+        name: "users",
+        params: { keyPath: "id", autoIncrement: true },
+        indexes: [
+          { name: "email", keyPath: "email", options: { unique: true } },
+          { name: "age", keyPath: "age" }
+        ]
+      },
+      {
+        name: "posts",
+        params: { keyPath: "id" },
+        indexes: [
+          { name: "authorId", keyPath: "authorId" },
+          { name: "createdAt", keyPath: "createdAt" }
+        ]
+      }
+    ]
+  }
+  ```
+</ParamField>
+
+<ParamField path="onUpgradeNeeded" type="function">
+  Callback function that receives the upgrade service and returns a record mapping version numbers to upgrade effects.
+
+  **Signature:**
+  ```typescript
+  (upgradeService: UpgradeService) => Record<number, Effect.Effect<any, any, never>>
+  ```
+
+  **Parameters:**
+  - `upgradeService`: Special service with methods for creating/deleting object stores during upgrades
+
+  **Returns:**
+  - Record where keys are version numbers and values are Effects to execute for that version
+
+  **Upgrade Behavior:**
+  - If an effect is provided for a version, it will be executed for that version
+  - If no effect is provided for a version and `autoObjectStores` is defined, `autoGenerateObjectStores` will be called automatically
+  - Upgrade effects are executed sequentially in ascending version order
+  - All versions between the old and new version are processed
+
+  **Example:**
+  ```typescript
+  {
+    name: "my-db",
+    version: 3,
+    autoObjectStores: [
+      {
+        name: "users",
+        params: { keyPath: "id" },
+        indexes: [{ name: "email", keyPath: "email", options: { unique: true } }]
+      }
+    ],
+    onUpgradeNeeded: (upgrade) => ({
+      1: Effect.gen(function* () {
+        // Version 1: Create initial stores
+        yield* upgrade.createObjectStore("users", { keyPath: "id" })
+        yield* upgrade.createObjectStore("posts", { keyPath: "id" })
+      }),
+      2: Effect.gen(function* () {
+        // Version 2: Add indexes to users
+        const users = yield* upgrade.objectStore("users")
+        // Perform data migration if needed
+      }),
+      3: upgrade.deleteObjectStore("deprecated-store")
+    })
+  }
+  ```
+</ParamField>
+
+---
+
+## IDBObjectStoreConfig
+
+Configuration for an object store to be used with `autoObjectStores`.
+
+```typescript
+type IDBObjectStoreConfig = {
+  name: string
+  params?: IDBObjectStoreParameters
+  indexes?: Array<IDBObjectStoreIndexParams>
+}
+```
+
+### Properties
+
+<ParamField path="name" type="string" required>
+  Name of the object store.
+
+  **Example:**
+  ```typescript
+  { name: "users" }
+  ```
+</ParamField>
+
+<ParamField path="params" type="IDBObjectStoreParameters">
+  Parameters for creating the object store.
+
+  **Type:**
+  ```typescript
+  {
+    keyPath?: string | string[]
+    autoIncrement?: boolean
+  }
+  ```
+
+  **Properties:**
+  - `keyPath`: The key path to use for the store (e.g., `"id"` or `["user", "id"]`)
+  - `autoIncrement`: Whether to use auto-incrementing keys
+
+  **Example:**
+  ```typescript
+  {
+    name: "users",
+    params: { keyPath: "id", autoIncrement: true }
+  }
+  ```
+</ParamField>
+
+<ParamField path="indexes" type="Array<IDBObjectStoreIndexParams>">
+  Array of indexes to create on the object store.
+
+  **Example:**
+  ```typescript
+  {
+    name: "users",
+    params: { keyPath: "id" },
+    indexes: [
+      { name: "email", keyPath: "email", options: { unique: true } },
+      { name: "lastName", keyPath: "lastName" },
+      { name: "fullName", keyPath: ["firstName", "lastName"] }
+    ]
+  }
+  ```
+</ParamField>
+
+---
+
+## IDBObjectStoreIndexParams
+
+Configuration for an index on an object store.
+
+```typescript
+type IDBObjectStoreIndexParams = {
+  name: string
+  keyPath: string | string[]
+  options?: IDBIndexParameters
+}
+```
+
+### Properties
+
+<ParamField path="name" type="string" required>
+  Name of the index.
+
+  **Example:**
+  ```typescript
+  { name: "email" }
+  ```
+</ParamField>
+
+<ParamField path="keyPath" type="string | string[]" required>
+  The key path for the index. Can be a single property or an array for compound indexes.
+
+  **Examples:**
+  ```typescript
+  // Single property index
+  { name: "email", keyPath: "email" }
+
+  // Compound index
+  { name: "fullName", keyPath: ["firstName", "lastName"] }
+
+  // Nested property
+  { name: "cityIndex", keyPath: "address.city" }
+  ```
+</ParamField>
+
+<ParamField path="options" type="IDBIndexParameters">
+  Additional options for the index.
+
+  **Type:**
+  ```typescript
+  {
+    unique?: boolean
+    multiEntry?: boolean
+  }
+  ```
+
+  **Properties:**
+  - `unique`: If `true`, the index will not allow duplicate values
+  - `multiEntry`: If `true` and the keyPath resolves to an array, creates an entry for each array element
+
+  **Examples:**
+  ```typescript
+  // Unique index
+  { name: "email", keyPath: "email", options: { unique: true } }
+
+  // Multi-entry index for array values
+  { name: "tags", keyPath: "tags", options: { multiEntry: true } }
+  ```
+</ParamField>
+
+---
+
+## Usage Examples
+
+### Basic Configuration
+
+```typescript
+import { IDBDatabaseService } from "@effect/indexeddb"
+
+const BasicDatabaseLayer = IDBDatabaseService.makeLive({
+  name: "my-app-db",
+  version: 1
+})
+```
+
+### With Auto Object Stores
+
+```typescript
+import { IDBDatabaseService } from "@effect/indexeddb"
+
+const DatabaseLayer = IDBDatabaseService.makeLive({
+  name: "my-app-db",
+  version: 1,
+  autoObjectStores: [
+    {
+      name: "users",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "email", keyPath: "email", options: { unique: true } },
+        { name: "username", keyPath: "username", options: { unique: true } }
+      ]
+    },
+    {
+      name: "sessions",
+      params: { keyPath: "sessionId" },
+      indexes: [
+        { name: "userId", keyPath: "userId" },
+        { name: "expiresAt", keyPath: "expiresAt" }
+      ]
+    }
+  ]
+})
+```
+
+### With Custom Upgrade Logic
+
+```typescript
+import { IDBDatabaseService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+const DatabaseLayer = IDBDatabaseService.makeLive({
+  name: "my-app-db",
+  version: 3,
+  autoObjectStores: [
+    {
+      name: "users",
+      params: { keyPath: "id" },
+      indexes: [
+        { name: "email", keyPath: "email", options: { unique: true } }
+      ]
+    }
+  ],
+  onUpgradeNeeded: (upgrade) => ({
+    1: Effect.gen(function* () {
+      // Initial database setup
+      yield* upgrade.createObjectStore("users", { keyPath: "id" })
+      yield* upgrade.createObjectStore("posts", { keyPath: "id" })
+    }),
+    2: Effect.gen(function* () {
+      // Add email index to users
+      yield* upgrade.autoGenerateObjectStores
+    }),
+    3: Effect.gen(function* () {
+      // Migrate data from old structure
+      const users = yield* upgrade.objectStore("users")
+      // Perform data migration operations
+    })
+  })
+})
+```
+
+### Version Upgrade Flow
+
+When opening a database with a higher version number:
+
+1. The `onupgradeneeded` event fires
+2. For each version between old and new:
+   - If `onUpgradeNeeded[version]` exists, that effect is executed
+   - Otherwise, if `autoObjectStores` is defined, `autoGenerateObjectStores` is called
+3. All upgrade effects run sequentially in order
+4. Once complete, the database connection is established
+
+```typescript
+// Database at version 1
+const config: IDBDatabaseConfig = {
+  name: "my-db",
+  version: 4, // Upgrading from version 1 to 4
+  onUpgradeNeeded: (upgrade) => ({
+    // Version 2 and 3 will auto-generate if autoObjectStores is defined
+    // Version 4 runs custom logic
+    4: upgrade.deleteObjectStore("old-store")
+  })
+}
+// Executes: auto-gen(v2) -> auto-gen(v3) -> deleteObjectStore(v4)
+```

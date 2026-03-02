@@ -1,0 +1,429 @@
+---
+title: Error Types
+description: Error types in Effect IndexedDB
+---
+
+Effect IndexedDB provides typed error classes for all IndexedDB operations. All errors extend Effect's `Data.TaggedError`, enabling pattern matching and structured error handling.
+
+## Database Errors
+
+### IDBDatabaseOpenError
+
+Thrown when opening a database connection fails.
+
+```typescript
+class IDBDatabaseOpenError extends Data.TaggedError("IDBDatabaseOpenError")<{
+  readonly message: string
+  readonly config: IDBDatabaseConfig
+  readonly cause: DOMException | TypeError
+}>
+```
+
+**When thrown:**
+- Database connection fails during open operation
+- Invalid version number provided (TypeError)
+- Any of the following DOMExceptions occur:
+  - `AbortError` - Transaction was aborted
+  - `ConstraintError` - Constraint violation (e.g., duplicate key)
+  - `NotReadableError` - Record exists but cannot be retrieved
+  - `QuotaExceededError` - Out of disk quota
+  - `UnknownError` - Transient read failure
+  - `VersionError` - Opening with lower version than current
+
+**Example:**
+```typescript
+import { IDBDatabase } from "@effect/indexeddb"
+import { Effect, Match } from "effect"
+
+const program = IDBDatabase.open({ name: "mydb", version: 1 }).pipe(
+  Effect.catchTag("IDBDatabaseOpenError", (error) => {
+    return Match.value(error.cause.name).pipe(
+      Match.when("QuotaExceededError", () => 
+        Effect.fail("Storage quota exceeded")
+      ),
+      Match.when("VersionError", () => 
+        Effect.fail("Invalid database version")
+      ),
+      Match.orElse(() => Effect.fail(error.message))
+    )
+  })
+)
+```
+
+### IDBDatabaseCreateObjectStoreError
+
+Thrown when creating an object store fails.
+
+```typescript
+class IDBDatabaseCreateObjectStoreError extends Data.TaggedError("IDBDatabaseCreateObjectStoreError")<{
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `InvalidStateError` - Not called within an upgrade transaction
+- `ConstraintError` - Object store with given name already exists
+- `InvalidAccessError` - Invalid configuration (e.g., autoIncrement with empty keyPath)
+- `SyntaxError` - Invalid keyPath provided
+- `TransactionInactiveError` - Transaction is not active
+
+**Example:**
+```typescript
+const program = IDBDatabase.upgrade((db) => 
+  db.createObjectStore("users", { keyPath: "id" })
+).pipe(
+  Effect.catchTag("IDBDatabaseCreateObjectStoreError", (error) => {
+    console.error("Failed to create store:", error.cause.name)
+    return Effect.succeed(undefined)
+  })
+)
+```
+
+### IDBDatabaseDeleteObjectStoreError
+
+Thrown when deleting an object store fails.
+
+```typescript
+class IDBDatabaseDeleteObjectStoreError extends Data.TaggedError("IDBDatabaseDeleteObjectStoreError")<{
+  readonly message: string
+  readonly cause?: DOMException
+}>
+```
+
+**When thrown:**
+- `InvalidStateError` - Not called from a versionchange transaction
+- `TransactionInactiveError` - Database doesn't exist or was deleted
+- `NotFoundError` - Object store doesn't exist
+
+## Transaction Errors
+
+### IDBTransactionError
+
+Thrown when transaction operations fail.
+
+```typescript
+class IDBTransactionError extends Data.TaggedError("IDBTransactionError")<{
+  readonly message: string
+  readonly storeNames?: Array<string>
+  readonly mode?: IDBTransactionMode
+  readonly options?: IDBTransactionOptions
+  readonly cause: TypeError | DOMException
+}>
+```
+
+**When thrown:**
+- Opening a transaction:
+  - `InvalidStateError` - Database connection is closed
+  - `NotFoundError` - Requested object store was deleted
+  - `InvalidAccessError` - Empty store names list
+- Accessing an object store:
+  - `NotFoundError` - Object store not in transaction scope
+  - `InvalidStateError` - Transaction has finished or was deleted
+
+**Example:**
+```typescript
+const program = IDBTransaction.use((txn) => {
+  // Transaction operations
+}).pipe(
+  Effect.catchTag("IDBTransactionError", (error) => {
+    console.error("Transaction failed:", error.message)
+    console.error("Stores:", error.storeNames)
+    console.error("Mode:", error.mode)
+    return Effect.fail("Transaction error")
+  })
+)
+```
+
+## Object Store Errors
+
+### IDBObjectStoreAddError
+
+Thrown when adding a record fails.
+
+```typescript
+class IDBObjectStoreAddError extends Data.TaggedError("IDBObjectStoreAddError")<{
+  readonly operation: "add"
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `ReadOnlyError` - Transaction is in read-only mode
+- `TransactionInactiveError` - Transaction is inactive
+- `DataError` - Invalid key or key configuration
+- `InvalidStateError` - Object store was deleted
+- `DataCloneError` - Data cannot be cloned by structured clone algorithm
+- `ConstraintError` - Primary key constraint violation (duplicate key)
+
+### IDBObjectStorePutError
+
+Thrown when updating/inserting a record fails.
+
+```typescript
+class IDBObjectStorePutError extends Data.TaggedError("IDBObjectStorePutError")<{
+  readonly operation: "put"
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `ReadOnlyError` - Transaction is in read-only mode
+- `TransactionInactiveError` - Transaction is inactive
+- `DataError` - Invalid key or key configuration
+- `InvalidStateError` - Object store was deleted
+- `DataCloneError` - Data cannot be cloned
+
+### IDBObjectStoreGetError
+
+Thrown when retrieving a record fails.
+
+```typescript
+class IDBObjectStoreGetError extends Data.TaggedError("IDBObjectStoreGetError")<{
+  readonly operation: "get"
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `TransactionInactiveError` - Transaction is inactive
+- `DataError` - Invalid key or key range
+- `InvalidStateError` - Object store was deleted
+
+### IDBObjectStoreGetAllError
+
+Thrown when retrieving all records fails.
+
+```typescript
+class IDBObjectStoreGetAllError extends Data.TaggedError("IDBObjectStoreGetAllError")<{
+  readonly operation: "getAll"
+  readonly message: string
+  readonly cause: DOMException | TypeError
+}>
+```
+
+**When thrown:**
+- `TransactionInactiveError` - Transaction is inactive
+- `DataError` - Invalid key or key range, or null key
+- `InvalidStateError` - Object store was deleted
+- `TypeError` - Count parameter not between 0 and 2^32 - 1
+
+### IDBObjectStoreDeleteError
+
+Thrown when deleting a record fails.
+
+```typescript
+class IDBObjectStoreDeleteError extends Data.TaggedError("IDBObjectStoreDeleteError")<{
+  readonly operation: "delete"
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `TransactionInactiveError` - Transaction is inactive
+- `ReadOnlyError` - Transaction is in read-only mode
+- `InvalidStateError` - Object store was deleted
+- `DataError` - Invalid key or key range
+
+### IDBObjectStoreClearError
+
+Thrown when clearing an object store fails.
+
+```typescript
+class IDBObjectStoreClearError extends Data.TaggedError("IDBObjectStoreClearError")<{
+  readonly operation: "clear"
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `InvalidStateError` - Object store was deleted
+- `ReadOnlyError` - Transaction is in read-only mode
+- `TransactionInactiveError` - Transaction is inactive
+
+### IDBObjectStoreIndexError
+
+Thrown when accessing an index fails.
+
+```typescript
+class IDBObjectStoreIndexError extends Data.TaggedError("IDBObjectStoreIndexError")<{
+  readonly operation: "index"
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `InvalidStateError` - Object store was deleted or transaction is inactive
+- `NotFoundError` - Index doesn't exist (case-sensitive)
+
+### IDBObjectStoreCreateIndexError
+
+Thrown when creating an index fails.
+
+```typescript
+class IDBObjectStoreCreateIndexError extends Data.TaggedError("IDBObjectStoreCreateIndexError")<{
+  readonly operation: "createIndex"
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `ConstraintError` - Index with same name already exists (case-sensitive)
+- `InvalidAccessError` - keyPath is a sequence and multiEntry is true
+- `InvalidStateError` - Not called from versionchange transaction or store was deleted
+- `SyntaxError` - Invalid keyPath
+- `TransactionInactiveError` - Transaction is not active
+
+## Index Errors
+
+### IDBIndexGetError
+
+Thrown when retrieving a value from an index fails.
+
+```typescript
+class IDBIndexGetError extends Data.TaggedError("IDBIndexGetError")<{
+  readonly operation: "get"
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `TransactionInactiveError` - Transaction is inactive
+- `DataError` - Invalid key or key range
+- `InvalidStateError` - Index was deleted or removed
+
+### IDBIndexGetAllError
+
+Thrown when retrieving all values from an index fails.
+
+```typescript
+class IDBIndexGetAllError extends Data.TaggedError("IDBIndexGetAllError")<{
+  readonly operation: "getAll"
+  readonly message: string
+  readonly cause: DOMException | TypeError
+}>
+```
+
+**When thrown:**
+- `TransactionInactiveError` - Transaction is inactive
+- `InvalidStateError` - Index was deleted or removed
+- `TypeError` - Count parameter not between 0 and 2^32 - 1
+
+### IDBIndexGetKeyError
+
+Thrown when retrieving a key from an index fails.
+
+```typescript
+class IDBIndexGetKeyError extends Data.TaggedError("IDBIndexGetKeyError")<{
+  readonly operation: "getKey"
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `TransactionInactiveError` - Transaction is inactive
+- `DataError` - Invalid key or key range
+- `InvalidStateError` - Index was deleted or removed
+
+### IDBIndexGetAllKeysError
+
+Thrown when retrieving all keys from an index fails.
+
+```typescript
+class IDBIndexGetAllKeysError extends Data.TaggedError("IDBIndexGetAllKeysError")<{
+  readonly operation: "getAllKeys"
+  readonly message: string
+  readonly cause: DOMException | TypeError
+}>
+```
+
+**When thrown:**
+- `TransactionInactiveError` - Transaction is inactive
+- `InvalidStateError` - Index was deleted or removed
+- `TypeError` - Count parameter not between 0 and 2^32 - 1
+
+### IDBIndexCountError
+
+Thrown when counting values in an index fails.
+
+```typescript
+class IDBIndexCountError extends Data.TaggedError("IDBIndexCountError")<{
+  readonly operation: "count"
+  readonly message: string
+  readonly cause: DOMException
+}>
+```
+
+**When thrown:**
+- `TransactionInactiveError` - Transaction is inactive
+- `DataError` - Invalid key or key range
+- `InvalidStateError` - Index was deleted or removed
+
+## Error Handling Patterns
+
+### Pattern Matching
+
+Use Effect's pattern matching to handle specific error types:
+
+```typescript
+import { Match } from "effect"
+
+const program = store.add({ id: 1, name: "Alice" }).pipe(
+  Effect.catchTag("IDBObjectStoreAddError", (error) => {
+    return Match.value(error.cause.name).pipe(
+      Match.when("ConstraintError", () => 
+        Effect.log("Duplicate key - updating instead").pipe(
+          Effect.flatMap(() => store.put({ id: 1, name: "Alice" }))
+        )
+      ),
+      Match.when("ReadOnlyError", () => 
+        Effect.fail("Cannot write in read-only transaction")
+      ),
+      Match.orElse(() => Effect.fail(error.message))
+    )
+  })
+)
+```
+
+### Catching Multiple Error Types
+
+```typescript
+const program = Effect.gen(function* () {
+  const value = yield* store.get(1)
+  yield* store.delete(1)
+  return value
+}).pipe(
+  Effect.catchTags({
+    IDBObjectStoreGetError: (error) => 
+      Effect.fail(`Get failed: ${error.cause.name}`),
+    IDBObjectStoreDeleteError: (error) => 
+      Effect.fail(`Delete failed: ${error.cause.name}`),
+    IDBTransactionError: (error) => 
+      Effect.fail(`Transaction failed: ${error.message}`)
+  })
+)
+```
+
+### Inspecting Error Causes
+
+All errors include a `cause` property with the underlying DOMException or TypeError:
+
+```typescript
+const program = store.add(data).pipe(
+  Effect.catchTag("IDBObjectStoreAddError", (error) => {
+    console.log("Error name:", error.cause.name)
+    console.log("Error message:", error.cause.message)
+    console.log("Operation:", error.operation) // "add"
+    return Effect.fail(error)
+  })
+)
+```

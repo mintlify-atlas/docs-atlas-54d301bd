@@ -1,0 +1,566 @@
+---
+title: Object Store Service
+description: Understanding IDBObjectStoreService and store operations in Effect IndexedDB
+---
+
+## What is IDBObjectStoreService?
+
+The `IDBObjectStoreService` provides a type-safe, Effect-based interface for working with IndexedDB object stores. It wraps all store operations (add, put, get, delete, etc.) with proper error handling and Effect integration.
+
+## Why Use Object Store Service?
+
+Compared to the native IndexedDB API, the object store service:
+
+- **Provides type safety** - Generic type parameters for stored data shapes
+- **Handles errors with typed errors** - Each operation has specific error types
+- **Works seamlessly with transactions** - Automatic transaction coordination
+- **Eliminates callback complexity** - Effect-based async handling
+- **Supports index operations** - Type-safe index access
+
+## Core Operations
+
+### Adding Data
+
+Add new records to the object store:
+
+```typescript
+import { Effect } from "effect"
+import { IDBTransactionService } from "@effect-use/idb-services"
+
+interface User {
+  id?: number
+  name: string
+  email: string
+}
+
+const addUser = (user: User) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  // Returns the key of the added record
+  const key = yield* users.add(user)
+  return key
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+```
+
+<ResponseField name="add" type="<U>(value: U, key?: IDBValidKey) => Effect<IDBValidKey, IDBObjectStoreAddError>">
+  Adds a new record. Fails if a record with the same key already exists.
+  
+  **Parameters:**
+  - `value` - The data to store
+  - `key` - Optional key (required if store uses out-of-line keys)
+  
+  **Returns:** The key of the added record
+  
+  **Errors:** `IDBObjectStoreAddError` - On constraint violations or invalid data
+</ResponseField>
+
+### Updating Data
+
+Update existing records or insert if they don't exist:
+
+```typescript
+const updateUser = (user: User) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  // Updates existing or adds new
+  const key = yield* users.put(user)
+  return key
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+```
+
+<ResponseField name="put" type="<U>(value: U, key?: IDBValidKey) => Effect<IDBValidKey, IDBObjectStorePutError>">
+  Updates an existing record or inserts a new one.
+  
+  **Parameters:**
+  - `value` - The data to store
+  - `key` - Optional key (required if store uses out-of-line keys)
+  
+  **Returns:** The key of the stored record
+  
+  **Errors:** `IDBObjectStorePutError` - On invalid data or transaction errors
+</ResponseField>
+
+### Reading Data
+
+Retrieve records by key:
+
+```typescript
+const getUser = (userId: number) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  // Returns undefined if not found
+  const user = yield* users.get(userId)
+  return user
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly)
+)
+```
+
+<ResponseField name="get" type="<U>(key: IDBValidKey) => Effect<U | undefined, IDBObjectStoreGetError>">
+  Retrieves a single record by its key.
+  
+  **Parameters:**
+  - `key` - The key of the record to retrieve
+  
+  **Returns:** The stored value or `undefined` if not found
+  
+  **Errors:** `IDBObjectStoreGetError` - On invalid key or transaction errors
+</ResponseField>
+
+Retrieve all records:
+
+```typescript
+const getAllUsers = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  // Get all records (optionally filtered)
+  const allUsers = yield* users.getAll()
+  
+  // Or with a query and limit
+  const firstTen = yield* users.getAll(
+    IDBKeyRange.lowerBound(0),
+    10
+  )
+  
+  return allUsers
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly)
+)
+```
+
+<ResponseField name="getAll" type="<U>(query?: IDBKeyRange, count?: number) => Effect<Array<U>, IDBObjectStoreGetAllError>">
+  Retrieves all records, optionally filtered by a key range.
+  
+  **Parameters:**
+  - `query` - Optional key range to filter results
+  - `count` - Optional maximum number of records to return
+  
+  **Returns:** Array of stored values
+  
+  **Errors:** `IDBObjectStoreGetAllError` - On transaction errors
+</ResponseField>
+
+### Deleting Data
+
+Remove records by key or clear the entire store:
+
+```typescript
+const deleteUser = (userId: number) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  // Delete a specific record
+  yield* users.delete(userId)
+  
+  // Or delete a range
+  yield* users.delete(IDBKeyRange.bound(1, 10))
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+
+const clearAllUsers = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  // Remove all records
+  yield* users.clear()
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+```
+
+<ResponseField name="delete" type="(key: IDBValidKey | IDBKeyRange) => Effect<void, IDBObjectStoreDeleteError>">
+  Deletes one or more records.
+  
+  **Parameters:**
+  - `key` - The key or key range of records to delete
+  
+  **Errors:** `IDBObjectStoreDeleteError` - On invalid key or transaction errors
+</ResponseField>
+
+<ResponseField name="clear" type="() => Effect<void, IDBObjectStoreClearError>">
+  Removes all records from the object store.
+  
+  **Errors:** `IDBObjectStoreClearError` - On transaction errors or readonly mode
+</ResponseField>
+
+## Store Properties
+
+Access object store metadata:
+
+```typescript
+const inspectStore = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore("users")
+  
+  // Store metadata
+  console.log("Name:", users.name)
+  
+  const keyPath = yield* users.keyPath
+  console.log("Key path:", keyPath)
+  
+  const autoInc = yield* users.autoIncrement
+  console.log("Auto increment:", autoInc)
+  
+  const indexes = yield* users.indexNames
+  console.log("Indexes:", indexes)
+})
+```
+
+<ResponseField name="name" type="string">
+  The name of the object store
+</ResponseField>
+
+<ResponseField name="keyPath" type="Effect<string | Array<string>>">
+  The key path configuration
+</ResponseField>
+
+<ResponseField name="autoIncrement" type="Effect<boolean>">
+  Whether the store uses auto-incrementing keys
+</ResponseField>
+
+<ResponseField name="indexNames" type="Effect<DOMStringList>">
+  List of index names on this store
+</ResponseField>
+
+## Working with Indexes
+
+Indexes enable efficient querying by fields other than the primary key:
+
+```typescript
+interface User {
+  id?: number
+  name: string
+  email: string
+  createdAt: number
+}
+
+// Query by email index
+const getUserByEmail = (email: string) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  // Access the email index
+  const emailIndex = yield* users.index("email")
+  
+  // Query by email
+  const user = yield* emailIndex.get(email)
+  return user
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly)
+)
+
+// Get all users created after a date
+const getRecentUsers = (since: number) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  const dateIndex = yield* users.index("createdAt")
+  
+  // Query with key range
+  const recentUsers = yield* dateIndex.getAll(
+    IDBKeyRange.lowerBound(since)
+  )
+  
+  return recentUsers
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly)
+)
+```
+
+### Index Operations
+
+<ResponseField name="index" type="(indexName: string) => Effect<IndexService, IDBObjectStoreIndexError>">
+  Accesses an index on the object store.
+  
+  **Parameters:**
+  - `indexName` - The name of the index to access
+  
+  **Returns:** An index service with query methods
+  
+  **Errors:** `IDBObjectStoreIndexError` - If index doesn't exist
+</ResponseField>
+
+The returned index service provides:
+
+- `get(key)` - Get a single value by index key
+- `getAll(query?, count?)` - Get all values matching a query
+- `getKey(key)` - Get the primary key for an index key
+- `getAllKeys(query?, count?)` - Get all primary keys matching a query
+- `count(key?)` - Count records matching a key or range
+
+```typescript
+// Index service example
+const indexExample = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  const emailIndex = yield* users.index("email")
+  
+  // Index properties
+  console.log("Index name:", emailIndex.name)
+  console.log("Key path:", emailIndex.keyPath)
+  console.log("Unique:", emailIndex.unique)
+  console.log("Multi-entry:", emailIndex.multiEntry)
+  
+  // Get user by email
+  const user = yield* emailIndex.get("alice@example.com")
+  
+  // Get primary key without fetching full record
+  const userId = yield* emailIndex.getKey("alice@example.com")
+  
+  // Count users
+  const totalUsers = yield* emailIndex.count()
+  
+  return { user, userId, totalUsers }
+})
+```
+
+## Tagged Object Store Service
+
+For reusable, domain-specific services, use `TaggedIDBObjectStoreService`:
+
+```typescript
+import { Effect } from "effect"
+import { TaggedIDBObjectStoreService } from "@effect-use/idb-services"
+
+interface Contact {
+  id?: number
+  name: string
+  email: string
+  phone?: string
+}
+
+class ContactStore extends TaggedIDBObjectStoreService<ContactStore, Contact>()({
+  "ContactStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "email", keyPath: "email", options: { unique: true } },
+        { name: "name", keyPath: "name" }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed({
+      ...baseService,
+      
+      // Add custom domain methods
+      findByEmail: (email: string) => Effect.gen(function* () {
+        const emailIndex = yield* baseService.index("email")
+        return yield* emailIndex.get(email)
+      }),
+      
+      searchByName: (query: string) => Effect.gen(function* () {
+        const allContacts = yield* baseService.getAll()
+        return allContacts.filter(c => 
+          c.name.toLowerCase().includes(query.toLowerCase())
+        )
+      }),
+      
+      addContact: (contact: Omit<Contact, "id">) => 
+        baseService.add(contact)
+    })
+  }
+}) {}
+
+// Use the tagged service
+const program = Effect.gen(function* () {
+  const contacts = yield* ContactStore
+  
+  // Use custom methods
+  const contactId = yield* contacts.addContact({
+    name: "Alice",
+    email: "alice@example.com"
+  })
+  
+  const found = yield* contacts.findByEmail("alice@example.com")
+  const searched = yield* contacts.searchByName("ali")
+  
+  return { contactId, found, searched }
+}).pipe(
+  Effect.provide(ContactStore.WithReadWrite),
+  Effect.provide(DatabaseLive)
+)
+```
+
+### Tagged Service Layers
+
+Tagged services come with pre-configured layers:
+
+<ResponseField name="WithReadWrite" type="Layer">
+  Layer with readwrite transaction mode
+</ResponseField>
+
+<ResponseField name="WithReadOnly" type="Layer">
+  Layer with readonly transaction mode (cached)
+</ResponseField>
+
+<ResponseField name="WithFreshReadWrite" type="Layer">
+  Fresh layer with readwrite mode (new instance each time)
+</ResponseField>
+
+<ResponseField name="WithFreshReadOnly" type="Layer">
+  Fresh layer with readonly mode (new instance each time)
+</ResponseField>
+
+<ResponseField name="Config" type="IDBObjectStoreConfig">
+  The store configuration object
+</ResponseField>
+
+## Key Ranges
+
+Use `IDBKeyRange` for range queries:
+
+```typescript
+import { Effect } from "effect"
+
+const rangeQueries = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  // Get users with IDs 10-20
+  const range1 = yield* users.getAll(
+    IDBKeyRange.bound(10, 20)
+  )
+  
+  // Get users with ID >= 100
+  const range2 = yield* users.getAll(
+    IDBKeyRange.lowerBound(100)
+  )
+  
+  // Get users with ID < 50
+  const range3 = yield* users.getAll(
+    IDBKeyRange.upperBound(50, true) // true = exclusive
+  )
+  
+  // Get specific user
+  const exact = yield* users.getAll(
+    IDBKeyRange.only(42)
+  )
+  
+  return { range1, range2, range3, exact }
+})
+```
+
+## Complete Example
+
+```typescript
+import { Effect } from "effect"
+import { 
+  IDBDatabaseService,
+  IDBTransactionService 
+} from "@effect-use/idb-services"
+
+interface Todo {
+  id?: number
+  title: string
+  completed: boolean
+  createdAt: number
+}
+
+const dbConfig = {
+  name: "TodoApp",
+  version: 1,
+  autoObjectStores: [
+    {
+      name: "todos",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "completed", keyPath: "completed" },
+        { name: "createdAt", keyPath: "createdAt" }
+      ]
+    }
+  ]
+}
+
+const DatabaseLive = IDBDatabaseService.makeLive(dbConfig)
+
+// Add a todo
+const addTodo = (title: string) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const todos = yield* txn.objectStore<Todo>("todos")
+  
+  return yield* todos.add({
+    title,
+    completed: false,
+    createdAt: Date.now()
+  })
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+
+// Toggle todo completion
+const toggleTodo = (id: number) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const todos = yield* txn.objectStore<Todo>("todos")
+  
+  const todo = yield* todos.get(id)
+  if (!todo) return yield* Effect.fail(new Error("Todo not found"))
+  
+  yield* todos.put({
+    ...todo,
+    completed: !todo.completed
+  })
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+
+// Get active todos
+const getActiveTodos = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const todos = yield* txn.objectStore<Todo>("todos")
+  
+  const completedIndex = yield* todos.index("completed")
+  return yield* completedIndex.getAll(IDBKeyRange.only(false))
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly)
+)
+
+// Clear completed todos
+const clearCompleted = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const todos = yield* txn.objectStore<Todo>("todos")
+  
+  const completedIndex = yield* todos.index("completed")
+  const completedIds = yield* completedIndex.getAllKeys(
+    IDBKeyRange.only(true)
+  )
+  
+  yield* Effect.forEach(completedIds, (id) => todos.delete(id))
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+
+// Usage
+const program = Effect.gen(function* () {
+  yield* addTodo("Buy groceries")
+  yield* addTodo("Write documentation")
+  
+  const activeTodos = yield* getActiveTodos
+  console.log("Active todos:", activeTodos)
+  
+  if (activeTodos[0]?.id) {
+    yield* toggleTodo(activeTodos[0].id)
+  }
+  
+  yield* clearCompleted
+}).pipe(
+  Effect.provide(DatabaseLive)
+)
+
+Effect.runPromise(program)
+```
+
+## Related
+
+- [Database Service](/concepts/database-service) - Database configuration
+- [Transaction Service](/concepts/transaction-service) - Transaction management
+- [Error Handling](/concepts/error-handling) - Operation error types

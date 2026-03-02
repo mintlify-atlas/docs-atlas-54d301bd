@@ -1,0 +1,259 @@
+---
+title: 'IDBObjectStoreService'
+description: 'Service for performing CRUD operations on IndexedDB object stores'
+---
+
+## Overview
+
+`IDBObjectStoreService` provides a type-safe Effect-based interface for interacting with IndexedDB object stores. It wraps the native IndexedDB object store API and provides methods for adding, retrieving, updating, and deleting records.
+
+## Creating a Service
+
+```typescript
+import { IDBObjectStoreService } from "@effect/indexeddb"
+import { Layer } from "effect"
+
+const storeLayer = IDBObjectStoreService.make("myStoreName")
+```
+
+<ParamField path="storeName" type="string" required>
+  The name of the object store to interact with
+</ParamField>
+
+## Methods
+
+### add
+
+Adds a new record to the object store. Fails if a record with the same key already exists.
+
+```typescript
+add<U = StoreShape>(value: U, key?: IDBValidKey): Effect<IDBValidKey, AddError>
+```
+
+<ParamField path="value" type="U" required>
+  The value to add to the object store
+</ParamField>
+
+<ParamField path="key" type="IDBValidKey">
+  Optional key for the record. Required if the store doesn't have a key path or auto-increment
+</ParamField>
+
+<ResponseField name="result" type="IDBValidKey">
+  The key of the newly added record
+</ResponseField>
+
+**Errors:**
+- `ConstraintError` - Record with the same key already exists
+- `DataError` - Invalid key or value
+- `TransactionInactiveError` - Transaction is no longer active
+
+---
+
+### put
+
+Adds a new record or updates an existing record in the object store.
+
+```typescript
+put<U = StoreShape>(value: U, key?: IDBValidKey): Effect<IDBValidKey, PutError>
+```
+
+<ParamField path="value" type="U" required>
+  The value to add or update in the object store
+</ParamField>
+
+<ParamField path="key" type="IDBValidKey">
+  Optional key for the record. Required if the store doesn't have a key path or auto-increment
+</ParamField>
+
+<ResponseField name="result" type="IDBValidKey">
+  The key of the added or updated record
+</ResponseField>
+
+**Errors:**
+- `DataError` - Invalid key or value
+- `TransactionInactiveError` - Transaction is no longer active
+
+---
+
+### get
+
+Retrieves a record from the object store by key.
+
+```typescript
+get<U = StoreShape>(key: IDBValidKey): Effect<U | undefined, GetError>
+```
+
+<ParamField path="key" type="IDBValidKey" required>
+  The key of the record to retrieve
+</ParamField>
+
+<ResponseField name="result" type="U | undefined">
+  The record if found, or `undefined` if not found
+</ResponseField>
+
+**Errors:**
+- `DataError` - Invalid key
+- `TransactionInactiveError` - Transaction is no longer active
+
+---
+
+### getAll
+
+Retrieves all records from the object store, optionally filtered by a query.
+
+```typescript
+getAll<U = StoreShape>(query?: IDBKeyRange, count?: number): Effect<Array<U>, GetAllError>
+```
+
+<ParamField path="query" type="IDBKeyRange">
+  Optional key range to filter results
+</ParamField>
+
+<ParamField path="count" type="number">
+  Maximum number of records to return
+</ParamField>
+
+<ResponseField name="result" type="Array<U>">
+  Array of all matching records
+</ResponseField>
+
+**Errors:**
+- `DataError` - Invalid query or count
+- `TransactionInactiveError` - Transaction is no longer active
+
+---
+
+### delete
+
+Deletes a record or range of records from the object store.
+
+```typescript
+delete(key: IDBValidKey | IDBKeyRange): Effect<void, DeleteError>
+```
+
+<ParamField path="key" type="IDBValidKey | IDBKeyRange" required>
+  The key or key range of records to delete
+</ParamField>
+
+<ResponseField name="result" type="void">
+  Returns void on success
+</ResponseField>
+
+**Errors:**
+- `DataError` - Invalid key or key range
+- `TransactionInactiveError` - Transaction is no longer active
+
+---
+
+### clear
+
+Removes all records from the object store.
+
+```typescript
+clear(): Effect<void, ClearError>
+```
+
+<ResponseField name="result" type="void">
+  Returns void on success
+</ResponseField>
+
+**Errors:**
+- `TransactionInactiveError` - Transaction is no longer active
+
+---
+
+### index
+
+Accesses an index on the object store for querying by non-primary keys.
+
+```typescript
+index(indexName: string): Effect<IndexService, IndexError>
+```
+
+<ParamField path="indexName" type="string" required>
+  The name of the index to access
+</ParamField>
+
+<ResponseField name="result" type="IndexService">
+  An index service for performing operations on the index
+</ResponseField>
+
+**Errors:**
+- `NotFoundError` - Index with the specified name doesn't exist
+- `InvalidStateError` - Store has been deleted
+
+See [Index Service(index-service) for available index operations.
+
+## Properties
+
+### name
+
+```typescript
+name: string
+```
+
+The name of the object store.
+
+---
+
+### keyPath
+
+```typescript
+keyPath: Effect<string | Array<string>>
+```
+
+The key path of the object store, or an empty string if none.
+
+---
+
+### autoIncrement
+
+```typescript
+autoIncrement: Effect<boolean>
+```
+
+Whether the object store has auto-incrementing keys.
+
+---
+
+### indexNames
+
+```typescript
+indexNames: Effect<DOMStringList>
+```
+
+A list of the names of indexes on the object store.
+
+## Example Usage
+
+```typescript
+import { IDBObjectStoreService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+interface Contact {
+  id: number
+  name: string
+  email: string
+}
+
+const program = Effect.gen(function*() {
+  const store = yield* IDBObjectStoreService
+  
+  // Add a new contact
+  yield* store.add<Contact>({ id: 1, name: "John", email: "john@example.com" })
+  
+  // Retrieve the contact
+  const contact = yield* store.get<Contact>(1)
+  
+  // Update the contact
+  yield* store.put<Contact>({ id: 1, name: "John Doe", email: "john@example.com" })
+  
+  // Get all contacts
+  const allContacts = yield* store.getAll<Contact>()
+  
+  // Delete the contact
+  yield* store.delete(1)
+  
+  return allContacts
+})
+```

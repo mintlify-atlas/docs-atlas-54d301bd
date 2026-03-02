@@ -1,0 +1,377 @@
+---
+title: 'Index Service'
+description: 'Query IndexedDB object stores using secondary indexes'
+---
+
+## Overview
+
+The Index Service provides methods for querying IndexedDB object stores using secondary indexes. Indexes allow you to retrieve records by properties other than the primary key.
+
+You access an index through the `index()` method on an object store service:
+
+```typescript
+const store = yield* IDBObjectStoreService
+const emailIndex = yield* store.index("byEmail")
+```
+
+## Index Properties
+
+When you access an index, you get an object with the following properties:
+
+### name
+
+```typescript
+name: string
+```
+
+The name of the index.
+
+---
+
+### keyPath
+
+```typescript
+keyPath: string | Array<string>
+```
+
+The key path of the index.
+
+---
+
+### multiEntry
+
+```typescript
+multiEntry: boolean
+```
+
+Whether the index creates multiple entries for array values.
+
+---
+
+### unique
+
+```typescript
+unique: boolean
+```
+
+Whether the index enforces unique values.
+
+## Methods
+
+### get
+
+Retrieves the first record matching the given key or key range.
+
+```typescript
+get<T>(key: IDBValidKey | IDBKeyRange): Effect<T | undefined, GetError>
+```
+
+<ParamField path="key" type="IDBValidKey | IDBKeyRange" required>
+  The index key or key range to match
+</ParamField>
+
+<ResponseField name="result" type="T | undefined">
+  The first matching record, or `undefined` if no match is found
+</ResponseField>
+
+**Errors:**
+- `DataError` - Invalid key or key range
+- `TransactionInactiveError` - Transaction is no longer active
+- `InvalidStateError` - Index has been deleted
+
+**Example:**
+
+```typescript
+const program = Effect.gen(function*() {
+  const store = yield* ContactStore
+  const emailIndex = yield* store.index("byEmail")
+  const contact = yield* emailIndex.get<Contact>("alice@example.com")
+  return contact
+})
+```
+
+---
+
+### getAll
+
+Retrieves all records matching the given query.
+
+```typescript
+getAll<T>(query?: IDBKeyRange | IDBValidKey, count?: number): Effect<Array<T>, GetAllError>
+```
+
+<ParamField path="query" type="IDBKeyRange | IDBValidKey">
+  Optional key or key range to filter results. If omitted, returns all records
+</ParamField>
+
+<ParamField path="count" type="number">
+  Maximum number of records to return
+</ParamField>
+
+<ResponseField name="result" type="Array<T>">
+  Array of all matching records
+</ResponseField>
+
+**Errors:**
+- `DataError` - Invalid query or count
+- `TransactionInactiveError` - Transaction is no longer active
+- `InvalidStateError` - Index has been deleted
+
+**Example:**
+
+```typescript
+const program = Effect.gen(function*() {
+  const store = yield* ContactStore
+  const tagIndex = yield* store.index("byTag")
+  
+  // Get all contacts with "work" tag
+  const workContacts = yield* tagIndex.getAll<Contact>("work")
+  
+  // Get first 10 contacts with "friend" tag
+  const friendContacts = yield* tagIndex.getAll<Contact>("friend", 10)
+  
+  return { workContacts, friendContacts }
+})
+```
+
+---
+
+### count
+
+Counts the number of records matching the given key or key range.
+
+```typescript
+count(key?: IDBValidKey | IDBKeyRange): Effect<number, CountError>
+```
+
+<ParamField path="key" type="IDBValidKey | IDBKeyRange">
+  Optional key or key range to filter results. If omitted, counts all records
+</ParamField>
+
+<ResponseField name="result" type="number">
+  The number of matching records
+</ResponseField>
+
+**Errors:**
+- `DataError` - Invalid key or key range
+- `TransactionInactiveError` - Transaction is no longer active
+- `InvalidStateError` - Index has been deleted
+
+**Example:**
+
+```typescript
+const program = Effect.gen(function*() {
+  const store = yield* ContactStore
+  const tagIndex = yield* store.index("byTag")
+  
+  // Count all contacts with "work" tag
+  const workCount = yield* tagIndex.count("work")
+  
+  // Count all contacts in the index
+  const totalCount = yield* tagIndex.count()
+  
+  return { workCount, totalCount }
+})
+```
+
+---
+
+### getKey
+
+Retrieves the primary key of the first record matching the given query.
+
+```typescript
+getKey(query: IDBValidKey | IDBKeyRange): Effect<IDBValidKey | undefined, GetKeyError>
+```
+
+<ParamField path="query" type="IDBValidKey | IDBKeyRange" required>
+  The index key or key range to match
+</ParamField>
+
+<ResponseField name="result" type="IDBValidKey | undefined">
+  The primary key of the first matching record, or `undefined` if no match is found
+</ResponseField>
+
+**Errors:**
+- `DataError` - Invalid query
+- `TransactionInactiveError` - Transaction is no longer active
+- `InvalidStateError` - Index has been deleted
+
+**Example:**
+
+```typescript
+const program = Effect.gen(function*() {
+  const store = yield* ContactStore
+  const emailIndex = yield* store.index("byEmail")
+  
+  // Get the ID (primary key) of contact with specific email
+  const contactId = yield* emailIndex.getKey("alice@example.com")
+  
+  return contactId // Returns the value from the "id" field
+})
+```
+
+---
+
+### getAllKeys
+
+Retrieves the primary keys of all records matching the given query.
+
+```typescript
+getAllKeys(query?: IDBKeyRange | IDBValidKey, count?: number): Effect<Array<IDBValidKey>, GetAllKeysError>
+```
+
+<ParamField path="query" type="IDBKeyRange | IDBValidKey">
+  Optional key or key range to filter results. If omitted, returns keys for all records
+</ParamField>
+
+<ParamField path="count" type="number">
+  Maximum number of keys to return
+</ParamField>
+
+<ResponseField name="result" type="Array<IDBValidKey>">
+  Array of primary keys for all matching records
+</ResponseField>
+
+**Errors:**
+- `DataError` - Invalid query or count
+- `TransactionInactiveError` - Transaction is no longer active
+- `InvalidStateError` - Index has been deleted
+
+**Example:**
+
+```typescript
+const program = Effect.gen(function*() {
+  const store = yield* ContactStore
+  const tagIndex = yield* store.index("byTag")
+  
+  // Get IDs of all contacts with "work" tag
+  const workContactIds = yield* tagIndex.getAllKeys("work")
+  
+  // Get IDs of first 5 contacts with "friend" tag
+  const friendContactIds = yield* tagIndex.getAllKeys("friend", 5)
+  
+  return { workContactIds, friendContactIds }
+})
+```
+
+## Key Ranges
+
+Indexes support key range queries for more advanced filtering. You can use `IDBKeyRange` to create ranges:
+
+```typescript
+import { Effect } from "effect"
+
+const program = Effect.gen(function*() {
+  const store = yield* ContactStore
+  const ageIndex = yield* store.index("byAge")
+  
+  // Get contacts aged 18-65
+  const range = IDBKeyRange.bound(18, 65)
+  const adults = yield* ageIndex.getAll<Contact>(range)
+  
+  // Get contacts aged 21 or older
+  const lowerBound = IDBKeyRange.lowerBound(21)
+  const olderContacts = yield* ageIndex.getAll<Contact>(lowerBound)
+  
+  // Get contacts younger than 18
+  const upperBound = IDBKeyRange.upperBound(18, true) // true = exclusive
+  const minors = yield* ageIndex.getAll<Contact>(upperBound)
+  
+  return { adults, olderContacts, minors }
+})
+```
+
+### Available Key Range Methods
+
+- `IDBKeyRange.bound(lower, upper, lowerOpen?, upperOpen?)` - Range between two keys
+- `IDBKeyRange.lowerBound(lower, open?)` - All keys greater than (or equal to) the lower bound
+- `IDBKeyRange.upperBound(upper, open?)` - All keys less than (or equal to) the upper bound
+- `IDBKeyRange.only(value)` - Exact match for a single key
+
+## Multi-Entry Indexes
+
+When an index has `multiEntry: true`, it creates separate index entries for each element in an array value:
+
+```typescript
+interface Contact {
+  id: number
+  name: string
+  tags: Array<string>
+}
+
+class ContactStore extends TaggedIDBObjectStoreService<ContactStore, Contact>()("ContactStore", {
+  storeConfig: {
+    name: "contacts",
+    params: { keyPath: "id" },
+    indexes: [
+      {
+        name: "byTag",
+        keyPath: "tags",
+        options: { multiEntry: true }  // Each tag gets its own index entry
+      }
+    ]
+  },
+  makeServiceEffect: (baseService) => Effect.succeed(baseService)
+}) {}
+
+// Usage
+const program = Effect.gen(function*() {
+  const store = yield* ContactStore
+  
+  // Add a contact with multiple tags
+  yield* store.add({
+    id: 1,
+    name: "Alice",
+    tags: ["friend", "work", "tennis"]
+  })
+  
+  const tagIndex = yield* store.index("byTag")
+  
+  // Can query by any individual tag
+  const workContacts = yield* tagIndex.getAll<Contact>("work")
+  const friendContacts = yield* tagIndex.getAll<Contact>("friend")
+  
+  // Alice appears in both results
+  return { workContacts, friendContacts }
+})
+```
+
+## Compound Indexes
+
+You can create indexes on multiple properties using an array for the keyPath:
+
+```typescript
+interface Contact {
+  id: number
+  firstName: string
+  lastName: string
+  email: string
+}
+
+class ContactStore extends TaggedIDBObjectStoreService<ContactStore, Contact>()("ContactStore", {
+  storeConfig: {
+    name: "contacts",
+    params: { keyPath: "id" },
+    indexes: [
+      {
+        name: "byName",
+        keyPath: ["lastName", "firstName"],  // Compound index
+        options: { multiEntry: false }  // Must be false for compound indexes
+      }
+    ]
+  },
+  makeServiceEffect: (baseService) => Effect.succeed(baseService)
+}) {}
+
+// Usage
+const program = Effect.gen(function*() {
+  const store = yield* ContactStore
+  const nameIndex = yield* store.index("byName")
+  
+  // Query using array of values matching the key path order
+  const contact = yield* nameIndex.get<Contact>(["Smith", "John"])
+  
+  return contact
+})
+```

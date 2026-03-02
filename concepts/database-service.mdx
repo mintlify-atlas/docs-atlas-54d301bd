@@ -1,0 +1,333 @@
+---
+title: Database Service
+description: Understanding IDBDatabaseService and database connection management
+---
+
+## What is IDBDatabaseService?
+
+The `IDBDatabaseService` is the foundational service in Effect IndexedDB that manages your IndexedDB database connection. It provides a type-safe, Effect-based interface to the native IndexedDB API, handling connection lifecycle, version upgrades, and object store management.
+
+## Why Use IDBDatabaseService?
+
+Unlike the native IndexedDB API which uses event-based callbacks and manual connection management, `IDBDatabaseService`:
+
+- **Automatically manages connection lifecycle** with Effect's resource management
+- **Handles version upgrades** declaratively through configuration
+- **Provides type-safe access** to database properties and operations
+- **Integrates with Effect's error handling** for robust failure recovery
+
+## Core API
+
+### Creating a Database Service
+
+The service is created using a `Layer` that encapsulates the database configuration:
+
+```typescript
+import { IDBDatabaseService } from "@effect-use/idb-services"
+import { Layer } from "effect"
+
+const dbConfig = {
+  name: "MyDatabase",
+  version: 1,
+  autoObjectStores: [
+    {
+      name: "users",
+      params: { keyPath: "id" },
+      indexes: []
+    }
+  ]
+}
+
+// Create the database layer
+const DatabaseLive = IDBDatabaseService.make(dbConfig)
+```
+
+### Database Configuration
+
+The configuration object supports:
+
+<ParamField path="name" type="string" required>
+  The name of the database
+</ParamField>
+
+<ParamField path="version" type="number">
+  Database version. If omitted, creates a new database with version 1 or opens the latest version if it already exists.
+</ParamField>
+
+<ParamField path="autoObjectStores" type="Array<IDBObjectStoreConfig>">
+  Array of object store configurations to automatically create during upgrades
+</ParamField>
+
+<ParamField path="onUpgradeNeeded" type="function">
+  Function that returns version-specific migration effects for manual schema control
+</ParamField>
+
+## Service Properties
+
+Once created, the database service provides access to:
+
+```typescript
+import { Effect } from "effect"
+
+const program = Effect.gen(function* () {
+  const db = yield* IDBDatabaseService
+  
+  // Access database metadata
+  const dbName = db.name // string
+  const dbVersion = db.version // number
+  const storeNames = yield* db.objectStoreNames // Effect<Array<string>>
+  
+  // Use the raw connection when needed
+  yield* db.use((rawDb) => 
+    Effect.sync(() => {
+      console.log(rawDb.name)
+    })
+  )
+})
+```
+
+<ResponseField name="name" type="string">
+  The database name
+</ResponseField>
+
+<ResponseField name="version" type="number">
+  The current database version
+</ResponseField>
+
+<ResponseField name="objectStoreNames" type="Effect<Array<string>>">
+  Effect that yields the list of object store names
+</ResponseField>
+
+<ResponseField name="use" type="function">
+  Provides access to the raw `IDBDatabase` connection for advanced operations
+</ResponseField>
+
+## Version Upgrades
+
+Effect IndexedDB handles database version upgrades through the `onUpgradeNeeded` callback:
+
+```typescript
+const dbConfig = {
+  name: "MyDatabase",
+  version: 3,
+  autoObjectStores: [
+    {
+      name: "users",
+      params: { keyPath: "id" },
+      indexes: [
+        { name: "email", keyPath: "email", options: { unique: true } }
+      ]
+    }
+  ],
+  onUpgradeNeeded: (upgradeService) => ({
+    // Version 1: Initial setup handled by autoObjectStores
+    
+    // Version 2: Add a new object store
+    2: upgradeService.createObjectStore("posts", { keyPath: "id" }),
+    
+    // Version 3: Migration logic
+    3: Effect.gen(function* () {
+      const users = yield* upgradeService.objectStore("users")
+      // Perform migration operations
+    })
+  })
+}
+```
+
+### Upgrade Service API
+
+During upgrades, the `upgradeService` provides:
+
+<ResponseField name="createObjectStore" type="function">
+  Creates a new object store with optional indexes
+  
+  ```typescript
+  upgradeService.createObjectStore(
+    "storeName",
+    { keyPath: "id" },
+    [{ name: "indexName", keyPath: "field" }]
+  )
+  ```
+</ResponseField>
+
+<ResponseField name="deleteObjectStore" type="function">
+  Deletes an existing object store
+  
+  ```typescript
+  upgradeService.deleteObjectStore("storeName")
+  ```
+</ResponseField>
+
+<ResponseField name="objectStore" type="function">
+  Accesses an object store during the upgrade transaction
+  
+  ```typescript
+  const store = yield* upgradeService.objectStore("users")
+  ```
+</ResponseField>
+
+<ResponseField name="autoGenerateObjectStores" type="Effect<void>">
+  Automatically creates or updates all stores defined in `autoObjectStores`
+</ResponseField>
+
+## Auto Object Stores
+
+The `autoObjectStores` feature automatically manages object store creation and index migrations:
+
+```typescript
+const dbConfig = {
+  name: "MyDatabase",
+  version: 2,
+  autoObjectStores: [
+    {
+      name: "users",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { 
+          name: "email", 
+          keyPath: "email", 
+          options: { unique: true } 
+        },
+        { 
+          name: "createdAt", 
+          keyPath: "createdAt" 
+        }
+      ]
+    },
+    {
+      name: "posts",
+      params: { keyPath: "id" },
+      indexes: []
+    }
+  ]
+}
+```
+
+When the database version changes, the service will:
+1. Create new object stores if they don't exist
+2. Add new indexes to existing stores
+3. Update indexes if their configuration changed
+4. Remove indexes not present in the config
+
+## Connection Lifecycle
+
+The database connection is automatically managed:
+
+```typescript
+import { Effect, Layer } from "effect"
+
+const program = Effect.gen(function* () {
+  const db = yield* IDBDatabaseService
+  
+  // Connection is open and ready
+  yield* db.use((rawDb) => 
+    Effect.sync(() => console.log("Connected to:", rawDb.name))
+  )
+  
+  // Connection automatically closes when scope ends
+})
+
+// Run with the database layer
+Effect.runPromise(
+  program.pipe(
+    Effect.provide(IDBDatabaseService.makeLive(dbConfig))
+  )
+)
+```
+
+The connection is:
+- **Opened** when the layer is initialized
+- **Kept alive** for the duration of the scope
+- **Automatically closed** when the scope ends or when cleanup occurs
+
+## Factory Services
+
+### IDBFactoryService
+
+The `IDBFactoryService` wraps the native `indexedDB.open()` API:
+
+```typescript
+import { IDBFactoryService } from "@effect-use/idb-services"
+
+// Use browser's IndexedDB
+const BrowserFactory = IDBFactoryService.Live
+
+// Or provide a custom IndexedDB implementation (for testing)
+const TestFactory = IDBFactoryService.makeTest(mockIndexedDB)
+```
+
+### Testing Support
+
+For testing, you can provide a mock IndexedDB implementation:
+
+```typescript
+import { IDBDatabaseService } from "@effect-use/idb-services"
+import FDBFactory from "fake-indexeddb/auto"
+
+const TestDatabaseLayer = IDBDatabaseService.makeTest(
+  dbConfig,
+  FDBFactory as IDBFactory
+)
+
+// Use in tests
+const testProgram = Effect.gen(function* () {
+  const db = yield* IDBDatabaseService
+  // Test your database operations
+}).pipe(
+  Effect.provide(TestDatabaseLayer)
+)
+```
+
+## Complete Example
+
+```typescript
+import { Effect } from "effect"
+import { IDBDatabaseService } from "@effect-use/idb-services"
+
+// Define database configuration
+const dbConfig = {
+  name: "AppDatabase",
+  version: 1,
+  autoObjectStores: [
+    {
+      name: "users",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "email", keyPath: "email", options: { unique: true } },
+        { name: "name", keyPath: "name" }
+      ]
+    },
+    {
+      name: "settings",
+      params: { keyPath: "key" },
+      indexes: []
+    }
+  ]
+}
+
+// Create the database layer
+const DatabaseLive = IDBDatabaseService.makeLive(dbConfig)
+
+// Use the database
+const program = Effect.gen(function* () {
+  const db = yield* IDBDatabaseService
+  
+  console.log(`Connected to ${db.name} v${db.version}`)
+  
+  const stores = yield* db.objectStoreNames
+  console.log("Available stores:", stores)
+})
+
+// Run the program
+Effect.runPromise(
+  program.pipe(
+    Effect.provide(DatabaseLive)
+  )
+)
+```
+
+## Related
+
+- [Transaction Service](../api/transaction-service) - Learn about transaction scoping
+- [Object Store Service](../api/object-store-service) - Learn about store operations
+- [Error Handling](/concepts/error-handling) - Understanding typed errors

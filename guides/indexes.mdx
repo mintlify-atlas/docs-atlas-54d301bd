@@ -1,0 +1,536 @@
+---
+title: 'Working with Indexes'
+description: 'Use indexes for efficient querying and data retrieval in IndexedDB'
+---
+
+Indexes enable fast lookups on object store properties without scanning all records. This guide shows you how to create, configure, and query indexes effectively.
+
+## What You'll Learn
+
+By the end of this guide, you'll know how to:
+- Define indexes in your object store configuration
+- Query data using indexes
+- Work with unique and multi-entry indexes
+- Use composite indexes for complex queries
+
+## Defining Indexes
+
+Indexes are defined in the `storeConfig` when creating a tagged object store:
+
+```typescript
+import { TaggedIDBObjectStoreService } from "effect-indexeddb"
+
+interface Contact {
+  id?: number
+  name: string
+  email: string
+  createdAt: string
+  tags?: Array<string>
+}
+
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email" },
+        { name: "by_createdAt", keyPath: "createdAt" }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+```
+
+Each index configuration includes:
+- `name`: A unique identifier for the index
+- `keyPath`: The property to index on
+- `options`: Optional configuration (unique, multiEntry)
+
+## Querying with Indexes
+
+To query using an index, first access it with the `index` method, then use its query methods.
+
+### Basic Index Query
+
+```typescript
+import { Effect, pipe } from "effect"
+
+const findByEmail = (email: string) =>
+  Effect.gen(function*() {
+    const contactStore = yield* ContactObjectStore
+    
+    // Get the index
+    const emailIndex = yield* contactStore.index("by_email")
+    
+    // Query using the index
+    const contact = yield* emailIndex.get<Contact>(email)
+    
+    return contact
+  })
+```
+
+### Using pipe for Cleaner Code
+
+```typescript
+const findByEmail = (email: string) =>
+  Effect.gen(function*() {
+    const contactStore = yield* ContactObjectStore
+    
+    return yield* pipe(
+      contactStore.index("by_email"),
+      Effect.andThen((emailIndex) => emailIndex.get<Contact>(email))
+    )
+  })
+```
+
+## Index Methods
+
+Indexes provide several methods for querying data:
+
+### get
+
+Retrieves the first record matching the key:
+
+```typescript
+const emailIndex = yield* contactStore.index("by_email")
+const contact = yield* emailIndex.get<Contact>("alice@example.com")
+// Returns Contact | undefined
+```
+
+### getAll
+
+Retrieves all records matching a query:
+
+```typescript
+const nameIndex = yield* contactStore.index("by_name")
+
+// Get all contacts named "Alice"
+const alices = yield* nameIndex.getAll<Contact>("Alice")
+
+// Get all with a limit
+const firstFiveAlices = yield* nameIndex.getAll<Contact>("Alice", 5)
+```
+
+### getKey
+
+Retrieves just the primary key of the first matching record:
+
+```typescript
+const emailIndex = yield* contactStore.index("by_email")
+const contactId = yield* emailIndex.getKey("alice@example.com")
+// Returns IDBValidKey | undefined
+```
+
+### getAllKeys
+
+Retrieves all primary keys matching the query:
+
+```typescript
+const nameIndex = yield* contactStore.index("by_name")
+const allAliceIds = yield* nameIndex.getAllKeys("Alice")
+// Returns Array<IDBValidKey>
+```
+
+### count
+
+Counts records matching a query:
+
+```typescript
+const nameIndex = yield* contactStore.index("by_name")
+const aliceCount = yield* nameIndex.count("Alice")
+// Returns number
+```
+
+## Using Key Ranges
+
+Key ranges allow you to query ranges of values:
+
+```typescript
+// Get contacts created in 2024
+const dateIndex = yield* contactStore.index("by_createdAt")
+const range = IDBKeyRange.bound(
+  "2024-01-01T00:00:00Z",
+  "2024-12-31T23:59:59Z"
+)
+const contacts2024 = yield* dateIndex.getAll<Contact>(range)
+```
+
+### Key Range Methods
+
+```typescript
+// Greater than or equal
+const recent = IDBKeyRange.lowerBound("2024-01-01T00:00:00Z")
+
+// Less than or equal
+const older = IDBKeyRange.upperBound("2023-12-31T23:59:59Z")
+
+// Between (inclusive)
+const between = IDBKeyRange.bound("2024-01-01", "2024-06-30")
+
+// Between (exclusive)
+const betweenExclusive = IDBKeyRange.bound(
+  "2024-01-01",
+  "2024-06-30",
+  true, // exclude lower
+  true  // exclude upper
+)
+
+// Exact match (same as passing the value directly)
+const exact = IDBKeyRange.only("Alice")
+```
+
+## Unique Indexes
+
+Unique indexes ensure no two records have the same value for the indexed property:
+
+```typescript
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_name", keyPath: "name" },
+        {
+          name: "by_email",
+          keyPath: "email",
+          options: { unique: true } // Email must be unique
+        }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+```
+
+<Warning>
+  Attempting to add a record with a duplicate value for a unique index will cause the operation to fail with a `ConstraintError`.
+</Warning>
+
+Handling unique constraint errors:
+
+```typescript
+const addContact = (contact: Contact) =>
+  Effect.gen(function*() {
+    const contactStore = yield* ContactObjectStore
+    
+    return yield* contactStore.add(contact)
+  }).pipe(
+    Effect.catchTag("IDBObjectStoreAddError", (error) =>
+      Effect.gen(function*() {
+        if (error.cause.name === "ConstraintError") {
+          console.log("Email already exists")
+          return yield* Effect.fail(new Error("Duplicate email"))
+        }
+        return yield* Effect.fail(error)
+      })
+    )
+  )
+```
+
+## Multi-Entry Indexes
+
+Multi-entry indexes index array properties, creating an index entry for each array element:
+
+```typescript
+interface Contact {
+  id?: number
+  name: string
+  email: string
+  tags?: Array<string> // Array property
+}
+
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        {
+          name: "by_tags",
+          keyPath: "tags",
+          options: { multiEntry: true } // Index each tag separately
+        }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+```
+
+Querying multi-entry indexes:
+
+```typescript
+const findByTag = (tag: string) =>
+  Effect.gen(function*() {
+    const contactStore = yield* ContactObjectStore
+    const tagsIndex = yield* contactStore.index("by_tags")
+    
+    // Returns all contacts with this tag
+    const contacts = yield* tagsIndex.getAll<Contact>(tag)
+    
+    return contacts
+  })
+
+// Example usage
+const result = yield* findByTag("customer")
+// Returns all contacts with "customer" in their tags array
+```
+
+<Note>
+  Multi-entry indexes are perfect for many-to-many relationships, tags, categories, or any array-based properties you need to query.
+</Note>
+
+## Composite Indexes
+
+Composite indexes span multiple properties using an array keyPath:
+
+```typescript
+interface Contact {
+  id?: number
+  name: string
+  email: string
+  city?: string
+  state?: string
+}
+
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        // Single property indexes
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email" },
+        
+        // Composite index
+        {
+          name: "by_location",
+          keyPath: ["state", "city"],
+          options: { unique: false }
+        }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+```
+
+<Warning>
+  Composite indexes cannot use `multiEntry: true`. The multiEntry option is only valid for single-property keyPaths.
+</Warning>
+
+Querying composite indexes:
+
+```typescript
+const findByLocation = (state: string, city: string) =>
+  Effect.gen(function*() {
+    const contactStore = yield* ContactObjectStore
+    const locationIndex = yield* contactStore.index("by_location")
+    
+    // Query using an array of values matching the keyPath order
+    const contacts = yield* locationIndex.getAll<Contact>([state, city])
+    
+    return contacts
+  })
+
+// Example usage
+const sfContacts = yield* findByLocation("CA", "San Francisco")
+```
+
+## Custom Index Methods
+
+You can encapsulate index queries in custom methods:
+
+```typescript
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email", options: { unique: true } },
+        { name: "by_createdAt", keyPath: "createdAt" }
+      ]
+    },
+    makeServiceEffect: (baseService) =>
+      Effect.succeed({
+        ...baseService,
+        
+        // Find by email
+        findByEmail: (email: string) =>
+          pipe(
+            baseService.index("by_email"),
+            Effect.andThen((emailIndex) => emailIndex.get<Contact>(email))
+          ),
+        
+        // Find by name
+        findByName: (name: string) =>
+          pipe(
+            baseService.index("by_name"),
+            Effect.andThen((nameIndex) => nameIndex.getAll<Contact>(name))
+          ),
+        
+        // Find recent contacts
+        findRecent: (limit: number) =>
+          Effect.gen(function*() {
+            const dateIndex = yield* baseService.index("by_createdAt")
+            const allContacts = yield* dateIndex.getAll<Contact>()
+            // Sort by date descending and take the limit
+            return allContacts
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+              .slice(0, limit)
+          })
+      })
+  }
+) {}
+```
+
+Using custom index methods:
+
+```typescript
+const program = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Clean, domain-specific API
+  const alice = yield* contactStore.findByEmail("alice@example.com")
+  const allBobs = yield* contactStore.findByName("Bob")
+  const recent = yield* contactStore.findRecent(10)
+  
+  return { alice, allBobs, recent }
+})
+```
+
+## Performance Considerations
+
+1. **Index selectively**: Only create indexes on properties you'll query. Each index adds storage overhead and slows down writes.
+
+2. **Use appropriate indexes**: Query indexed properties instead of filtering all records in memory.
+
+3. **Consider composite indexes**: If you frequently query on multiple properties together, a composite index is more efficient than multiple single-property indexes.
+
+4. **Multi-entry index costs**: Multi-entry indexes can significantly increase storage if arrays are large.
+
+## Complete Example
+
+Here's a complete example demonstrating various index patterns:
+
+```typescript
+import { Effect, Layer, pipe } from "effect"
+import { IDBDatabaseService, TaggedIDBObjectStoreService } from "effect-indexeddb"
+
+interface Contact {
+  id?: number
+  name: string
+  email: string
+  createdAt: string
+  tags?: Array<string>
+}
+
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email", options: { unique: true } },
+        { name: "by_createdAt", keyPath: "createdAt" },
+        { name: "by_tags", keyPath: "tags", options: { multiEntry: true } }
+      ]
+    },
+    makeServiceEffect: (baseService) =>
+      Effect.succeed({
+        ...baseService,
+        
+        findByEmail: (email: string) =>
+          pipe(
+            baseService.index("by_email"),
+            Effect.andThen((idx) => idx.get<Contact>(email))
+          ),
+        
+        findByTag: (tag: string) =>
+          pipe(
+            baseService.index("by_tags"),
+            Effect.andThen((idx) => idx.getAll<Contact>(tag))
+          ),
+        
+        countByName: (name: string) =>
+          pipe(
+            baseService.index("by_name"),
+            Effect.andThen((idx) => idx.count(name))
+          )
+      })
+  }
+) {}
+
+const AppDatabase = IDBDatabaseService.makeLive({
+  name: "app-database",
+  version: 1,
+  autoObjectStores: [ContactObjectStore]
+})
+
+const program = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Add contacts with tags
+  yield* contactStore.add({
+    name: "Alice",
+    email: "alice@example.com",
+    createdAt: new Date().toISOString(),
+    tags: ["customer", "vip"]
+  })
+  
+  yield* contactStore.add({
+    name: "Bob",
+    email: "bob@example.com",
+    createdAt: new Date().toISOString(),
+    tags: ["customer"]
+  })
+  
+  // Query by email
+  const alice = yield* contactStore.findByEmail("alice@example.com")
+  console.log("Found by email:", alice)
+  
+  // Query by tag (multi-entry index)
+  const customers = yield* contactStore.findByTag("customer")
+  console.log("Customers:", customers.length) // 2
+  
+  const vips = yield* contactStore.findByTag("vip")
+  console.log("VIPs:", vips.length) // 1
+  
+  // Count by name
+  const aliceCount = yield* contactStore.countByName("Alice")
+  console.log("Alices:", aliceCount) // 1
+  
+  return { alice, customers, vips }
+})
+
+Effect.runPromise(
+  program.pipe(
+    Effect.provide(
+      Layer.provide(
+        ContactObjectStore.WithReadWrite,
+        AppDatabase
+      )
+    )
+  )
+)
+```
+
+## Next Steps
+
+- Learn about [schema migrations](/guides/migrations) to modify indexes in existing databases
+- Review [basic operations](/guides/basic-operations) for CRUD operations
+- Explore the [API reference](../api/index-service) for complete index methods

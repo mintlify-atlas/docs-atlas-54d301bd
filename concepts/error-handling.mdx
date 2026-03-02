@@ -1,0 +1,556 @@
+---
+title: Error Handling
+description: Understanding typed errors and error handling patterns in Effect IndexedDB
+---
+
+## Why Typed Errors?
+
+Effect IndexedDB provides **typed errors** for every operation, making error handling predictable and type-safe. Unlike the native IndexedDB API which uses generic `DOMException` errors, Effect IndexedDB:
+
+- **Maps each operation to specific error types** - Know exactly what can fail
+- **Preserves error context** - Error objects include operation details and causes
+- **Enables compile-time safety** - TypeScript enforces error handling
+- **Supports Effect error channels** - Use `Effect.catchTag` and other combinators
+
+## Error Categories
+
+Errors are organized by the service that produces them:
+
+### Database Errors
+
+Errors related to database connections and schema management:
+
+- `IDBDatabaseOpenError` - Failed to open database connection
+- `IDBDatabaseCreateObjectStoreError` - Failed to create object store during upgrade
+- `IDBDatabaseDeleteObjectStoreError` - Failed to delete object store during upgrade
+
+### Transaction Errors
+
+Errors from transaction operations:
+
+- `IDBTransactionError` - Transaction creation or object store access failed
+
+### Object Store Errors
+
+Errors from object store data operations:
+
+- `IDBObjectStoreAddError` - Failed to add a record
+- `IDBObjectStorePutError` - Failed to update/insert a record
+- `IDBObjectStoreGetError` - Failed to retrieve a record
+- `IDBObjectStoreGetAllError` - Failed to retrieve multiple records
+- `IDBObjectStoreDeleteError` - Failed to delete a record
+- `IDBObjectStoreClearError` - Failed to clear the store
+- `IDBObjectStoreIndexError` - Failed to access an index
+- `IDBObjectStoreCreateIndexError` - Failed to create an index during upgrade
+
+### Index Errors
+
+Errors from index query operations:
+
+- `IDBIndexGetError` - Failed to get value by index
+- `IDBIndexGetAllError` - Failed to get all values from index
+- `IDBIndexGetKeyError` - Failed to get primary key from index
+- `IDBIndexGetAllKeysError` - Failed to get all keys from index
+- `IDBIndexCountError` - Failed to count records in index
+
+## Error Structure
+
+All errors extend Effect's `TaggedError` and include:
+
+```typescript
+interface ErrorStructure {
+  readonly _tag: string              // Error type discriminator
+  readonly message: string            // Human-readable description
+  readonly operation?: string         // The operation that failed
+  readonly cause: DOMException | TypeError  // Original browser error
+}
+```
+
+### Example Error Object
+
+```typescript
+IDBObjectStoreAddError {
+  _tag: "IDBObjectStoreAddError",
+  operation: "add",
+  message: "Async Request error adding value to object store. ConstraintError: ...",
+  cause: DOMException {
+    name: "ConstraintError",
+    message: "Key already exists in the object store."
+  }
+}
+```
+
+## Handling Errors
+
+### Using catchTag
+
+Handle specific error types:
+
+```typescript
+import { Effect } from "effect"
+import { 
+  IDBTransactionService,
+  IDBObjectStoreAddError 
+} from "@effect-use/idb-services"
+
+interface User {
+  id: number
+  email: string
+}
+
+const addUser = (user: User) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  return yield* users.add(user)
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite),
+  
+  // Handle constraint errors (duplicate key)
+  Effect.catchTag("IDBObjectStoreAddError", (error) =>
+    Effect.gen(function* () {
+      if (error.cause.name === "ConstraintError") {
+        console.log("User already exists, updating instead")
+        
+        // Retry with put instead of add
+        const txn = yield* IDBTransactionService
+        const users = yield* txn.objectStore<User>("users")
+        return yield* users.put(user)
+      }
+      
+      // Re-throw other add errors
+      return yield* Effect.fail(error)
+    })
+  )
+)
+```
+
+### Handling Multiple Error Types
+
+```typescript
+import { Effect } from "effect"
+import { 
+  IDBObjectStoreGetError,
+  IDBObjectStorePutError 
+} from "@effect-use/idb-services"
+
+const updateUserEmail = (userId: number, newEmail: string) => 
+  Effect.gen(function* () {
+    const txn = yield* IDBTransactionService
+    const users = yield* txn.objectStore<User>("users")
+    
+    const user = yield* users.get(userId)
+    if (!user) {
+      return yield* Effect.fail(new Error("User not found"))
+    }
+    
+    yield* users.put({ ...user, email: newEmail })
+  }).pipe(
+    Effect.provide(IDBTransactionService.ReadWrite),
+    
+    // Handle get errors
+    Effect.catchTag("IDBObjectStoreGetError", (error) => 
+      Effect.gen(function* () {
+        console.error("Failed to fetch user:", error.message)
+        return yield* Effect.fail(new Error("Could not fetch user"))
+      })
+    ),
+    
+    // Handle put errors
+    Effect.catchTag("IDBObjectStorePutError", (error) =>
+      Effect.gen(function* () {
+        console.error("Failed to update user:", error.message)
+        return yield* Effect.fail(new Error("Could not update user"))
+      })
+    )
+  )
+```
+
+### Using catchTags for Multiple Errors
+
+```typescript
+import { Effect } from "effect"
+
+const safeOperation = Effect.gen(function* () {
+  // ... your operation
+}).pipe(
+  Effect.catchTags({
+    IDBObjectStoreAddError: (error) => 
+      Effect.succeed({ success: false, reason: "duplicate" }),
+    
+    IDBTransactionError: (error) =>
+      Effect.succeed({ success: false, reason: "transaction_failed" }),
+    
+    IDBObjectStoreIndexError: (error) =>
+      Effect.succeed({ success: false, reason: "index_not_found" })
+  })
+)
+```
+
+## Common Error Patterns
+
+### Constraint Errors
+
+Occur when adding duplicate keys:
+
+```typescript
+const addOrUpdate = <T>(store: ObjectStoreService<T>, value: T) =>
+  store.add(value).pipe(
+    Effect.catchTag("IDBObjectStoreAddError", (error) => {
+      if (error.cause.name === "ConstraintError") {
+        // Key already exists, update instead
+        return store.put(value)
+      }
+      return Effect.fail(error)
+    })
+  )
+```
+
+### Transaction Inactive Errors
+
+Occur when accessing a store after transaction completes:
+
+```typescript
+// Bad: Transaction completes before second operation
+const badPattern = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore("users")
+  
+  const user = yield* users.get(1)
+  
+  // Don't do expensive work between operations
+  yield* Effect.sleep("1 second")
+  
+  // Transaction may be inactive by now!
+  yield* users.put(user) // May fail with TransactionInactiveError
+})
+
+// Good: Keep operations within same transaction scope
+const goodPattern = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore("users")
+  
+  const user = yield* users.get(1)
+  yield* users.put({ ...user, updated: true })
+  
+  // Do expensive work after transaction
+}).pipe(
+  Effect.tap((result) => Effect.sleep("1 second"))
+)
+```
+
+### Not Found Errors
+
+Handle missing data gracefully:
+
+```typescript
+const getUserOrDefault = (userId: number) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  const user = yield* users.get(userId)
+  
+  return user ?? { id: userId, name: "Unknown", email: "" }
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly),
+  
+  // Handle errors during fetch
+  Effect.catchTag("IDBObjectStoreGetError", (error) => {
+    console.error("Database error:", error.message)
+    return Effect.succeed({ id: userId, name: "Error", email: "" })
+  })
+)
+```
+
+### Read-Only Errors
+
+Occur when trying to modify data in readonly transaction:
+
+```typescript
+// Bad: Write operation in readonly transaction
+const badWrite = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore("users")
+  
+  yield* users.add({ name: "Alice" }) // Fails with ReadOnlyError
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly) // Wrong mode!
+)
+
+// Good: Use readwrite transaction
+const goodWrite = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore("users")
+  
+  yield* users.add({ name: "Alice" })
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite) // Correct mode
+)
+```
+
+## Database Upgrade Errors
+
+Handle errors during database version upgrades:
+
+```typescript
+import { Effect } from "effect"
+import { 
+  IDBDatabaseService,
+  IDBDatabaseOpenError 
+} from "@effect-use/idb-services"
+
+const dbConfig = {
+  name: "MyDatabase",
+  version: 2,
+  onUpgradeNeeded: (upgrade) => ({
+    2: Effect.gen(function* () {
+      // Try to create a store, handle if it already exists
+      yield* upgrade.createObjectStore("newStore", { keyPath: "id" }).pipe(
+        Effect.catchTag("IDBDatabaseCreateObjectStoreError", (error) => {
+          if (error.cause.name === "ConstraintError") {
+            console.log("Store already exists, skipping creation")
+            return Effect.void
+          }
+          return Effect.fail(error)
+        })
+      )
+    })
+  })
+}
+
+const program = Effect.gen(function* () {
+  const db = yield* IDBDatabaseService
+  // Use database
+}).pipe(
+  Effect.provide(IDBDatabaseService.makeLive(dbConfig)),
+  
+  // Handle database open errors
+  Effect.catchTag("IDBDatabaseOpenError", (error) =>
+    Effect.gen(function* () {
+      console.error("Failed to open database:", error.message)
+      console.error("Cause:", error.cause)
+      
+      // Provide fallback or retry logic
+      return yield* Effect.fail(new Error("Database unavailable"))
+    })
+  )
+)
+```
+
+## Error Inspection
+
+Examine error details for debugging:
+
+```typescript
+import { Effect } from "effect"
+
+const inspectError = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore("users")
+  
+  yield* users.add({ id: 1, name: "Alice" })
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite),
+  
+  Effect.catchAll((error) => 
+    Effect.gen(function* () {
+      console.log("Error tag:", error._tag)
+      console.log("Error message:", error.message)
+      
+      if ("operation" in error) {
+        console.log("Failed operation:", error.operation)
+      }
+      
+      if ("cause" in error) {
+        console.log("DOMException name:", error.cause.name)
+        console.log("DOMException message:", error.cause.message)
+      }
+      
+      return Effect.fail(error)
+    })
+  )
+)
+```
+
+## Error Recovery Strategies
+
+### Retry on Transient Errors
+
+```typescript
+import { Effect, Schedule } from "effect"
+
+const retryableOperation = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore("users")
+  
+  return yield* users.getAll()
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly),
+  
+  // Retry on transient errors
+  Effect.retry(
+    Schedule.exponential("100 millis").pipe(
+      Schedule.compose(Schedule.recurs(3))
+    )
+  ),
+  
+  // Give up on permanent errors
+  Effect.catchTag("IDBObjectStoreGetAllError", (error) => {
+    if (error.cause.name === "InvalidStateError") {
+      // Store was deleted, can't recover
+      return Effect.fail(new Error("Store no longer exists"))
+    }
+    return Effect.fail(error)
+  })
+)
+```
+
+### Fallback Values
+
+```typescript
+const safeGet = <T>(store: ObjectStoreService<T>, key: IDBValidKey, fallback: T) =>
+  store.get(key).pipe(
+    Effect.map((value) => value ?? fallback),
+    Effect.catchAll(() => Effect.succeed(fallback))
+  )
+
+// Usage
+const user = yield* safeGet(
+  users,
+  42,
+  { id: 42, name: "Unknown" }
+)
+```
+
+### Graceful Degradation
+
+```typescript
+import { Effect } from "effect"
+
+const getUsersWithFallback = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  return yield* users.getAll()
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly),
+  Effect.provide(DatabaseLive),
+  
+  // Fall back to empty array on any error
+  Effect.catchAll((error) => {
+    console.warn("Failed to load users from IndexedDB:", error)
+    return Effect.succeed([])
+  })
+)
+```
+
+## Complete Error Handling Example
+
+```typescript
+import { Effect, Schedule } from "effect"
+import { 
+  IDBDatabaseService,
+  IDBTransactionService,
+  IDBObjectStoreAddError,
+  IDBObjectStoreGetError
+} from "@effect-use/idb-services"
+
+interface User {
+  id: number
+  name: string
+  email: string
+}
+
+const dbConfig = {
+  name: "UserDatabase",
+  version: 1,
+  autoObjectStores: [
+    {
+      name: "users",
+      params: { keyPath: "id" },
+      indexes: [
+        { name: "email", keyPath: "email", options: { unique: true } }
+      ]
+    }
+  ]
+}
+
+const DatabaseLive = IDBDatabaseService.makeLive(dbConfig)
+
+// Robust add or update operation
+const saveUser = (user: User) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  // Try to add, fall back to update on constraint error
+  return yield* users.add(user).pipe(
+    Effect.catchTag("IDBObjectStoreAddError", (error) => {
+      if (error.cause.name === "ConstraintError") {
+        console.log("User exists, updating...")
+        return users.put(user)
+      }
+      return Effect.fail(error)
+    })
+  )
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite),
+  
+  // Retry on transient failures
+  Effect.retry(Schedule.exponential("100 millis", 2).pipe(
+    Schedule.compose(Schedule.recurs(3))
+  ))
+)
+
+// Safe retrieval with fallback
+const getUser = (id: number) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore<User>("users")
+  
+  const user = yield* users.get(id)
+  
+  if (!user) {
+    return yield* Effect.fail(new Error(`User ${id} not found`))
+  }
+  
+  return user
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly),
+  
+  Effect.catchTag("IDBObjectStoreGetError", (error) => {
+    console.error("Database error:", error.message)
+    return Effect.fail(new Error("Failed to retrieve user"))
+  })
+)
+
+// Usage with comprehensive error handling
+const program = Effect.gen(function* () {
+  // Save a user
+  yield* saveUser({ id: 1, name: "Alice", email: "alice@example.com" })
+  
+  // Retrieve the user
+  const user = yield* getUser(1)
+  console.log("Retrieved user:", user)
+}).pipe(
+  Effect.provide(DatabaseLive),
+  
+  // Global error handler
+  Effect.catchAll((error) => 
+    Effect.gen(function* () {
+      console.error("Application error:", error)
+      
+      // Log to error tracking service
+      // yield* logErrorToService(error)
+      
+      return yield* Effect.fail(error)
+    })
+  )
+)
+
+Effect.runPromise(program).catch(console.error)
+```
+
+## Related
+
+- [Database Service](/concepts/database-service) - Database errors
+- [Transaction Service](/concepts/transaction-service) - Transaction errors
+- [Object Store Service](/concepts/object-store-service) - Store operation errors

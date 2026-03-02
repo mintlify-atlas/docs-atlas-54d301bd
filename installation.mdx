@@ -1,0 +1,93 @@
+---
+title: Installation
+description: Install Effect IndexedDB and its peer dependencies
+---
+
+# Installation
+
+Effect IndexedDB is available as an npm package. You can install it using your preferred package manager.
+
+## Install the package
+
+<CodeGroup>
+
+```bash npm
+npm install effect-indexeddb
+```
+
+```bash yarn
+yarn add effect-indexeddb
+```
+
+```bash pnpm
+pnpm add effect-indexeddb
+```
+
+</CodeGroup>
+
+## Peer dependencies
+
+Effect IndexedDB requires Effect TS as a peer dependency. If you don't already have Effect installed, you'll need to add it:
+
+<CodeGroup>
+
+```bash npm
+npm install effect-indexeddb effect
+```
+
+```bash yarn
+yarn add effect-indexeddb effect
+```
+
+```bash pnpm
+pnpm add effect-indexeddb effect
+```
+
+</CodeGroup>
+
+<Note>
+  Effect IndexedDB requires **Effect TS version 3.16.10** or compatible versions. Make sure your Effect version meets this requirement.
+</Note>
+
+## Verify installation
+
+You can verify the installation by importing the main services:
+
+```typescript
+import { IDBDatabaseService, TaggedIDBObjectStoreService } from "effect-indexeddb"
+import { Effect, Layer } from "effect"
+
+console.log("Effect IndexedDB installed successfully!")
+```
+
+## TypeScript configuration
+
+Effect IndexedDB is built with TypeScript and requires a modern TypeScript configuration. Ensure your `tsconfig.json` includes:
+
+```json tsconfig.json
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true
+  }
+}
+```
+
+## Browser compatibility
+
+Effect IndexedDB works in any modern browser that supports:
+
+- **IndexedDB API** - All modern browsers (Chrome, Firefox, Safari, Edge)
+- **ES2020+ JavaScript** - Modern JavaScript features including async/await
+
+<Tip>
+  IndexedDB is not available in Node.js by default. For testing in Node.js environments, consider using `fake-indexeddb` as a development dependency.
+</Tip>
+
+## Next steps
+
+Now that you have Effect IndexedDB installed, you can proceed to the [Quick start](quickstart) guide to create your first database.

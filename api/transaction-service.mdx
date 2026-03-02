@@ -1,0 +1,234 @@
+---
+title: IDBTransactionService
+description: Service for managing IndexedDB transactions with Effect
+---
+
+## Overview
+
+`IDBTransactionService` provides a high-level interface for creating and managing IndexedDB transactions within the Effect ecosystem. It offers both read-only and read-write transaction layers.
+
+## Layers
+
+### ReadOnly
+
+```typescript
+static ReadOnly: Layer.Layer<IDBTransactionService, never, IDBDatabaseService>
+```
+
+Creates a layer for read-only transactions.
+
+**Example**
+
+```typescript
+import { IDBTransactionService } from "@effect/indexeddb"
+import { Effect, Layer } from "effect"
+
+const program = Effect.gen(function* () {
+  const txService = yield* IDBTransactionService
+  // Use for read-only operations
+})
+
+const runnable = program.pipe(
+  Effect.provide(IDBTransactionService.ReadOnly)
+)
+```
+
+### ReadWrite
+
+```typescript
+static ReadWrite: Layer.Layer<IDBTransactionService, never, IDBDatabaseService>
+```
+
+Creates a layer for read-write transactions.
+
+**Example**
+
+```typescript
+import { IDBTransactionService } from "@effect/indexeddb"
+import { Effect, Layer } from "effect"
+
+const program = Effect.gen(function* () {
+  const txService = yield* IDBTransactionService
+  // Use for read-write operations
+})
+
+const runnable = program.pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+```
+
+## Methods
+
+### use
+
+```typescript
+use: <A, E, R>(
+  cb: (txn: IDBTransaction) => Effect.Effect<R, E, A>,
+  params?: Partial<IDBTransactionParams>
+) => Effect.Effect<R, E, A>
+```
+
+Executes a callback with access to a native IDBTransaction instance.
+
+<ParamField path="cb" type="(txn: IDBTransaction) => Effect.Effect<R, E, A>" required>
+  Callback function that receives the native IDBTransaction and returns an Effect
+</ParamField>
+
+<ParamField path="params" type="Partial<IDBTransactionParams>">
+  Optional transaction parameters
+  
+  <ParamField path="params.storeNames" type="Array<string>">
+    Array of object store names to include in the transaction
+  </ParamField>
+  
+  <ParamField path="params.mode" type="IDBTransactionMode">
+    Transaction mode: `"readonly"` or `"readwrite"`
+  </ParamField>
+  
+  <ParamField path="params.options" type="IDBTransactionOptions">
+    Additional transaction options
+  </ParamField>
+</ParamField>
+
+<ResponseField name="return" type="Effect.Effect<R, E, A>">
+  Effect that executes the callback with the transaction
+</ResponseField>
+
+**Example**
+
+```typescript
+import { IDBTransactionService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+const program = Effect.gen(function* () {
+  const txService = yield* IDBTransactionService
+  
+  const result = yield* txService.use(
+    (txn) => Effect.succeed(txn.mode),
+    { storeNames: ["users", "posts"] }
+  )
+  
+  return result
+})
+```
+
+### objectStore
+
+```typescript
+objectStore: <StoreShape = unknown, Config extends IDBObjectStoreConfig = IDBObjectStoreConfig>(
+  storeName: string
+) => Effect.Effect<IDBObjectStoreService<Config, StoreShape>, never, never>
+```
+
+Creates a typed object store service for the specified store name.
+
+<ParamField path="storeName" type="string" required>
+  The name of the object store to access
+</ParamField>
+
+<ParamField path="StoreShape" type="type parameter" default="unknown">
+  Type parameter defining the shape of objects stored in this store
+</ParamField>
+
+<ParamField path="Config" type="type parameter" default="IDBObjectStoreConfig">
+  Type parameter for the object store configuration
+</ParamField>
+
+<ResponseField name="return" type="Effect.Effect<IDBObjectStoreService<Config, StoreShape>, never, never>">
+  Effect that produces an object store service with typed methods
+</ResponseField>
+
+**Example**
+
+```typescript
+import { IDBTransactionService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+interface User {
+  id: string
+  name: string
+  email: string
+}
+
+const program = Effect.gen(function* () {
+  const txService = yield* IDBTransactionService
+  const userStore = yield* txService.objectStore<User>("users")
+  
+  // Use typed store methods
+  const user = yield* userStore.get("user-1")
+  return user
+})
+```
+
+## Errors
+
+### IDBTransactionError
+
+```typescript
+class IDBTransactionError extends Data.TaggedError("IDBTransactionError")<{
+  readonly message: string
+  readonly storeNames?: Array<string>
+  readonly mode?: IDBTransactionMode
+  readonly options?: IDBTransactionOptions
+  readonly cause: TypeError | DOMException
+}>
+```
+
+Thrown when transaction operations fail.
+
+<ResponseField name="message" type="string">
+  Error description
+</ResponseField>
+
+<ResponseField name="storeNames" type="Array<string>">
+  Store names involved in the failed operation
+</ResponseField>
+
+<ResponseField name="mode" type="IDBTransactionMode">
+  Transaction mode that was attempted
+</ResponseField>
+
+<ResponseField name="options" type="IDBTransactionOptions">
+  Transaction options that were used
+</ResponseField>
+
+<ResponseField name="cause" type="TypeError | DOMException">
+  The underlying native error. Common DOMException names:
+  - `NotFoundError`: Object store not found or not in transaction scope
+  - `InvalidStateError`: Database closed or transaction finished
+  - `InvalidAccessError`: Empty store names list
+</ResponseField>
+
+**Example Error Handling**
+
+```typescript
+import { IDBTransactionService, IDBTransactionError } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+const program = Effect.gen(function* () {
+  const txService = yield* IDBTransactionService
+  
+  return yield* txService.use(
+    (txn) => Effect.succeed(txn.objectStoreNames),
+    { storeNames: ["nonexistent"] }
+  )
+}).pipe(
+  Effect.catchTag("IDBTransactionError", (error) => 
+    Effect.succeed(`Transaction failed: ${error.message}`)
+  )
+)
+```
+
+## Types
+
+### IDBTransactionParams
+
+```typescript
+type IDBTransactionParams = {
+  storeNames: Array<string>
+  mode: IDBTransactionMode
+  options?: IDBTransactionOptions
+}
+```
+
+Configuration for creating transactions.

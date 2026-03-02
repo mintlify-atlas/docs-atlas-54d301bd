@@ -1,0 +1,277 @@
+---
+title: 'TaggedIDBObjectStoreService'
+description: 'Create custom object store services with configuration and extended methods'
+---
+
+## Overview
+
+`TaggedIDBObjectStoreService` is a factory function that creates custom object store service classes. It allows you to encapsulate store configuration and add custom business logic methods alongside the standard CRUD operations.
+
+This is the recommended way to create object store services when you need:
+- Type-safe store configurations
+- Custom domain-specific methods
+- Self-contained service definitions
+- Access to store indexes with type safety
+
+## Creating a Tagged Service
+
+```typescript
+import { TaggedIDBObjectStoreService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+interface Contact {
+  id: number
+  name: string
+  email: string
+}
+
+class ContactStore extends TaggedIDBObjectStoreService<ContactStore, Contact>()("ContactStore", {
+  storeConfig: {
+    name: "contacts",
+    params: { keyPath: "id" },
+    indexes: [
+      {
+        name: "byEmail",
+        keyPath: "email",
+        options: { unique: true }
+      }
+    ]
+  },
+  makeServiceEffect: (baseService) => Effect.succeed({
+    ...baseService,
+    // Add custom methods
+    findByEmail: (email: string) => Effect.gen(function*() {
+      const emailIndex = yield* baseService.index("byEmail")
+      return yield* emailIndex.get<Contact>(email)
+    })
+  })
+}) {}
+```
+
+## Type Parameters
+
+<ParamField path="Self" type="class" required>
+  The service class being created (for proper typing)
+</ParamField>
+
+<ParamField path="DataShape" type="unknown">
+  The TypeScript type representing the shape of objects stored in this object store. Defaults to `unknown`
+</ParamField>
+
+## Function Parameters
+
+<ParamField path="key" type="string" required>
+  Unique identifier for the service tag. Used for dependency injection
+</ParamField>
+
+<ParamField path="options" type="object" required>
+  Configuration object for the store service
+</ParamField>
+
+### options.storeConfig
+
+Defines the IndexedDB object store configuration.
+
+<ParamField path="options.storeConfig.name" type="string" required>
+  The name of the object store in IndexedDB
+</ParamField>
+
+<ParamField path="options.storeConfig.params" type="IDBObjectStoreParameters" required>
+  Configuration parameters for the object store
+</ParamField>
+
+<ParamField path="options.storeConfig.params.keyPath" type="string | Array<string>">
+  The key path for the object store. Defines which property serves as the primary key
+</ParamField>
+
+<ParamField path="options.storeConfig.params.autoIncrement" type="boolean">
+  Whether keys should be auto-incremented. Default is `false`
+</ParamField>
+
+<ParamField path="options.storeConfig.indexes" type="Array<IDBObjectStoreIndexParams>" required>
+  Array of index configurations for the object store
+</ParamField>
+
+#### Index Configuration
+
+<ParamField path="name" type="string" required>
+  The name of the index
+</ParamField>
+
+<ParamField path="keyPath" type="string | Array<string>" required>
+  The property path(s) to index. Use an array for compound indexes
+</ParamField>
+
+<ParamField path="options" type="object">
+  Index options
+</ParamField>
+
+<ParamField path="options.unique" type="boolean">
+  Whether the index should enforce unique values. Default is `false`
+</ParamField>
+
+<ParamField path="options.multiEntry" type="boolean">
+  Whether to create an index entry for each array element when keyPath points to an array. Only valid when keyPath is a single string. Default is `false`
+</ParamField>
+
+### options.makeServiceEffect
+
+A function that receives the base service operations and returns an extended service with custom methods.
+
+```typescript
+makeServiceEffect: (baseService) => Effect<ExtendedService, E, R>
+```
+
+<ParamField path="baseService" type="ObjectStoreProxyService" required>
+  The base service with standard CRUD operations (add, get, put, delete, getAll, clear, index)
+</ParamField>
+
+<ResponseField name="result" type="Effect<ExtendedService>">
+  An Effect that produces the extended service with both base operations and custom methods
+</ResponseField>
+
+## Static Properties
+
+The generated service class includes the following static properties:
+
+### Config
+
+```typescript
+static readonly Config: IDBObjectStoreConfig
+```
+
+Access to the store configuration object.
+
+---
+
+### WithReadWrite
+
+```typescript
+static readonly WithReadWrite: Layer<Self, E, R>
+```
+
+A layer that provides this service with a readwrite transaction. This layer is cached and reused.
+
+---
+
+### WithReadOnly
+
+```typescript
+static readonly WithReadOnly: Layer<Self, E, R>
+```
+
+A layer that provides this service with a readonly transaction. This layer is cached and reused.
+
+---
+
+### WithFreshReadWrite
+
+```typescript
+static readonly WithFreshReadWrite: Layer<Self, E, R>
+```
+
+A layer that provides this service with a fresh readwrite transaction. Creates a new layer instance on each access.
+
+---
+
+### WithFreshReadOnly
+
+```typescript
+static readonly WithFreshReadOnly: Layer<Self, E, R>
+```
+
+A layer that provides this service with a fresh readonly transaction. Creates a new layer instance on each access.
+
+## Base Service Methods
+
+The `baseService` parameter in `makeServiceEffect` provides access to all standard object store operations:
+
+- `add<U>(value: U, key?: IDBValidKey)` - Add a new record
+- `put<U>(value: U, key?: IDBValidKey)` - Add or update a record
+- `get<U>(key: IDBValidKey)` - Retrieve a record by key
+- `getAll<U>(query?: IDBKeyRange, count?: number)` - Retrieve all records
+- `delete(key: IDBValidKey | IDBKeyRange)` - Delete records
+- `clear()` - Remove all records
+- `index(indexName: string)` - Access an index for querying
+
+See [IDBObjectStoreService(object-store-service) for detailed documentation of each method.
+
+## Complete Example
+
+```typescript
+import { TaggedIDBObjectStoreService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+interface Contact {
+  id: number
+  name: string
+  email: string
+  tags: Array<string>
+}
+
+class ContactStore extends TaggedIDBObjectStoreService<ContactStore, Contact>()("ContactStore", {
+  storeConfig: {
+    name: "contacts",
+    params: { keyPath: "id", autoIncrement: true },
+    indexes: [
+      {
+        name: "byEmail",
+        keyPath: "email",
+        options: { unique: true }
+      },
+      {
+        name: "byTag",
+        keyPath: "tags",
+        options: { multiEntry: true }
+      }
+    ]
+  },
+  makeServiceEffect: (baseService) => Effect.succeed({
+    ...baseService,
+    
+    // Custom method: find contact by email
+    findByEmail: (email: string) => Effect.gen(function*() {
+      const emailIndex = yield* baseService.index("byEmail")
+      return yield* emailIndex.get<Contact>(email)
+    }),
+    
+    // Custom method: find all contacts with a specific tag
+    findByTag: (tag: string) => Effect.gen(function*() {
+      const tagIndex = yield* baseService.index("byTag")
+      return yield* tagIndex.getAll<Contact>(tag)
+    }),
+    
+    // Custom method: add multiple contacts as a batch
+    addBatch: (contacts: Array<Contact>) => Effect.gen(function*() {
+      const keys = []
+      for (const contact of contacts) {
+        const key = yield* baseService.add(contact)
+        keys.push(key)
+      }
+      return keys
+    })
+  })
+}) {}
+
+// Usage
+const program = Effect.gen(function*() {
+  const store = yield* ContactStore
+  
+  // Use base methods
+  yield* store.add({ id: 1, name: "Alice", email: "alice@example.com", tags: ["friend", "work"] })
+  
+  // Use custom methods
+  const contact = yield* store.findByEmail("alice@example.com")
+  const workContacts = yield* store.findByTag("work")
+  
+  return { contact, workContacts }
+})
+```
+
+## Benefits
+
+1. **Type Safety**: Index names are type-checked against the configuration
+2. **Encapsulation**: Store configuration and custom logic are co-located
+3. **Reusability**: Create domain-specific methods that compose base operations
+4. **Transaction Management**: Built-in layer helpers for readonly and readwrite transactions
+5. **Dependency Injection**: Works seamlessly with Effect's service pattern

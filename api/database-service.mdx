@@ -1,0 +1,369 @@
+---
+title: Database Service
+description: IDBDatabaseService and IDBFactoryService API reference
+---
+
+## IDBDatabaseService
+
+The main service for managing IndexedDB database connections. Extends `Context.Tag` and provides a scoped database connection with automatic resource management.
+
+### Static Methods
+
+#### `make`
+
+Creates a Layer for the database service with custom dependencies.
+
+```typescript
+static make(config: IDBDatabaseConfig): Layer<IDBDatabaseService, IDBDatabaseOpenError, IDBFactoryService>
+```
+
+<ParamField path="config" type="IDBDatabaseConfig" required>
+  Database configuration including name, version, and object store definitions
+</ParamField>
+
+<ResponseField name="return" type="Layer">
+  A Layer that provides the IDBDatabaseService
+</ResponseField>
+
+**Example:**
+
+```typescript
+import { IDBDatabaseService } from "@effect/indexeddb"
+import { Effect, Layer } from "effect"
+
+const DatabaseLayer = IDBDatabaseService.make({
+  name: "my-database",
+  version: 1
+})
+```
+
+#### `makeLive`
+
+Creates a live database service layer using the browser's IndexedDB implementation.
+
+```typescript
+static makeLive(config: IDBDatabaseConfig): Layer<IDBDatabaseService, IDBDatabaseOpenError>
+```
+
+<ParamField path="config" type="IDBDatabaseConfig" required>
+  Database configuration
+</ParamField>
+
+<ResponseField name="return" type="Layer">
+  A self-contained Layer that provides the IDBDatabaseService
+</ResponseField>
+
+**Example:**
+
+```typescript
+const DatabaseLayer = IDBDatabaseService.makeLive({
+  name: "my-database",
+  version: 1,
+  autoObjectStores: [
+    {
+      name: "users",
+      params: { keyPath: "id" },
+      indexes: []
+    }
+  ]
+})
+```
+
+#### `makeTest`
+
+Creates a test database service layer with a custom IDBFactory implementation.
+
+```typescript
+static makeTest(
+  config: IDBDatabaseConfig,
+  indexedDB: IDBFactory
+): Layer<IDBDatabaseService, IDBDatabaseOpenError>
+```
+
+<ParamField path="config" type="IDBDatabaseConfig" required>
+  Database configuration
+</ParamField>
+
+<ParamField path="indexedDB" type="IDBFactory" required>
+  Custom IDBFactory implementation (e.g., from fake-indexeddb)
+</ParamField>
+
+<ResponseField name="return" type="Layer">
+  A test Layer that provides the IDBDatabaseService
+</ResponseField>
+
+**Example:**
+
+```typescript
+import "fake-indexeddb/auto"
+import { IDBDatabaseService } from "@effect/indexeddb"
+
+const TestDatabaseLayer = IDBDatabaseService.makeTest(
+  { name: "test-db", version: 1 },
+  indexedDB
+)
+```
+
+### Service Properties
+
+When accessed as a service, IDBDatabaseService provides:
+
+<ResponseField name="name" type="string">
+  The name of the database
+</ResponseField>
+
+<ResponseField name="version" type="number">
+  The current version of the database
+</ResponseField>
+
+<ResponseField name="objectStoreNames" type="Effect<Array<string>>">
+  Effect that yields the list of object store names in the database
+</ResponseField>
+
+### Service Methods
+
+#### `use`
+
+Provides direct access to the underlying IDBDatabase connection.
+
+```typescript
+use<A, E, R>(
+  cb: (db: IDBDatabase) => Effect.Effect<A, E, R>
+): Effect.Effect<A, E, R>
+```
+
+<ParamField path="cb" type="function" required>
+  Callback function that receives the raw IDBDatabase instance
+</ParamField>
+
+**Example:**
+
+```typescript
+import { IDBDatabaseService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+const program = Effect.gen(function* () {
+  const db = yield* IDBDatabaseService
+  
+  const storeNames = yield* db.use((rawDb) =>
+    Effect.sync(() => Array.from(rawDb.objectStoreNames))
+  )
+  
+  console.log("Object stores:", storeNames)
+})
+```
+
+---
+
+## IDBFactoryService
+
+Service for managing the IndexedDB factory and database connections. This is a lower-level service that IDBDatabaseService depends on.
+
+### Static Layers
+
+#### `Live`
+
+Provides the browser's native IndexedDB factory.
+
+```typescript
+static readonly Live: Layer<IDBFactoryService>
+```
+
+**Example:**
+
+```typescript
+import { IDBFactoryService } from "@effect/indexeddb"
+import { Layer } from "effect"
+
+const AppLayer = Layer.provide(
+  MyDatabaseLayer,
+  IDBFactoryService.Live
+)
+```
+
+#### `makeTest`
+
+Creates a test layer with a custom IDBFactory implementation.
+
+```typescript
+static makeTest(idbFactory: IDBFactory): Layer<IDBFactoryService>
+```
+
+<ParamField path="idbFactory" type="IDBFactory" required>
+  Custom IDBFactory implementation
+</ParamField>
+
+**Example:**
+
+```typescript
+import "fake-indexeddb/auto"
+import { IDBFactoryService } from "@effect/indexeddb"
+
+const TestFactoryLayer = IDBFactoryService.makeTest(indexedDB)
+```
+
+### Service Methods
+
+#### `open`
+
+Opens a database connection with the specified configuration.
+
+```typescript
+open(
+  config: IDBDatabaseConfig
+): Effect.Effect<IDBDatabase, IDBDatabaseOpenError>
+```
+
+<ParamField path="config" type="IDBDatabaseConfig" required>
+  Database configuration including name and version
+</ParamField>
+
+<ResponseField name="return" type="Effect<IDBDatabase, IDBDatabaseOpenError>">
+  Effect that yields the opened IDBDatabase connection or fails with IDBDatabaseOpenError
+</ResponseField>
+
+**Note:** Typically you don't need to use this directly - use `IDBDatabaseService.make` instead, which handles resource management automatically.
+
+---
+
+## Upgrade Service
+
+During database version upgrades, a special upgrade service is provided with additional methods for schema migration.
+
+### Methods Available During Upgrade
+
+#### `createObjectStore`
+
+Creates a new object store with optional indexes.
+
+```typescript
+createObjectStore(
+  name: string,
+  options?: IDBObjectStoreParameters,
+  indexes?: Array<IDBObjectStoreIndexParams>
+): Effect.Effect<IDBObjectStore, IDBDatabaseCreateObjectStoreError | IDBObjectStoreCreateIndexError>
+```
+
+<ParamField path="name" type="string" required>
+  Name of the object store to create
+</ParamField>
+
+<ParamField path="options" type="IDBObjectStoreParameters">
+  Object store configuration (keyPath, autoIncrement)
+</ParamField>
+
+<ParamField path="indexes" type="Array<IDBObjectStoreIndexParams>">
+  Array of indexes to create on the store
+</ParamField>
+
+**Example:**
+
+```typescript
+const config: IDBDatabaseConfig = {
+  name: "my-db",
+  version: 2,
+  onUpgradeNeeded: (upgrade) => ({
+    2: upgrade.createObjectStore("users", 
+      { keyPath: "id" },
+      [
+        { name: "email", keyPath: "email", options: { unique: true } },
+        { name: "age", keyPath: "age" }
+      ]
+    )
+  })
+}
+```
+
+#### `deleteObjectStore`
+
+Deletes an existing object store.
+
+```typescript
+deleteObjectStore(
+  name: string
+): Effect.Effect<void, IDBDatabaseDeleteObjectStoreError>
+```
+
+<ParamField path="name" type="string" required>
+  Name of the object store to delete
+</ParamField>
+
+**Example:**
+
+```typescript
+const config: IDBDatabaseConfig = {
+  name: "my-db",
+  version: 3,
+  onUpgradeNeeded: (upgrade) => ({
+    3: upgrade.deleteObjectStore("deprecated-store")
+  })
+}
+```
+
+#### `autoGenerateObjectStores`
+
+Automatically creates or updates object stores based on the `autoObjectStores` configuration.
+
+```typescript
+autoGenerateObjectStores: Effect.Effect<void, IDBDatabaseCreateObjectStoreError | IDBObjectStoreCreateIndexError>
+```
+
+This method:
+- Creates new object stores if they don't exist
+- Updates indexes on existing stores (adds new, removes deprecated)
+- Validates index configurations and recreates them if they differ
+
+**Example:**
+
+```typescript
+const config: IDBDatabaseConfig = {
+  name: "my-db",
+  version: 2,
+  autoObjectStores: [
+    {
+      name: "users",
+      params: { keyPath: "id" },
+      indexes: [
+        { name: "email", keyPath: "email", options: { unique: true } }
+      ]
+    }
+  ],
+  // Auto-generate is called by default if no upgrade handler is provided
+  // But you can also call it explicitly:
+  onUpgradeNeeded: (upgrade) => ({
+    2: upgrade.autoGenerateObjectStores
+  })
+}
+```
+
+#### `objectStore`
+
+Accesses an object store during the upgrade transaction.
+
+```typescript
+objectStore(
+  storeName: string
+): Effect.Effect<IDBObjectStoreService, IDBObjectStoreOperationError>
+```
+
+<ParamField path="storeName" type="string" required>
+  Name of the object store to access
+</ParamField>
+
+<ResponseField name="return" type="Effect<IDBObjectStoreService>">
+  Effect that yields an object store service for the specified store
+</ResponseField>
+
+#### `useTransaction`
+
+Provides access to the underlying version change transaction.
+
+```typescript
+useTransaction<A, E, R>(
+  cb: (txn: IDBTransaction) => Effect.Effect<A, E, R>
+): Effect.Effect<A, E, R>
+```
+
+<ParamField path="cb" type="function" required>
+  Callback that receives the raw IDBTransaction instance
+</ParamField>

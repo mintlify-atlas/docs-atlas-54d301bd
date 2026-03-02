@@ -1,0 +1,240 @@
+---
+title: TransactionRegistryService
+description: Internal service for managing transaction state and object store registration
+---
+
+## Overview
+
+`TransactionRegistryService` is an internal service that manages the lifecycle and state of IndexedDB transactions. It handles object store registration, permission management, and transaction creation. This service is automatically provided when using `IDBTransactionService`.
+
+<Note>
+This is a low-level service typically used internally. Most users should use `IDBTransactionService` instead.
+</Note>
+
+## Layer
+
+### Live
+
+```typescript
+static Live: Layer.Layer<TransactionRegistryService, never, IDBDatabaseService>
+```
+
+Creates the live layer for the transaction registry service.
+
+**Example**
+
+```typescript
+import { TransactionRegistryService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+const program = Effect.gen(function* () {
+  const registry = yield* TransactionRegistryService
+  // Use registry methods
+})
+
+const runnable = program.pipe(
+  Effect.provide(TransactionRegistryService.Live)
+)
+```
+
+## Methods
+
+### addStore
+
+```typescript
+addStore: (storeName: string) => Effect.Effect<Set<string>, never, never>
+```
+
+Registers an object store name to be included in the transaction.
+
+<ParamField path="storeName" type="string" required>
+  The name of the object store to register
+</ParamField>
+
+<ResponseField name="return" type="Effect.Effect<Set<string>, never, never>">
+  Effect that returns the updated set of registered store names
+</ResponseField>
+
+**Example**
+
+```typescript
+import { TransactionRegistryService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+const program = Effect.gen(function* () {
+  const registry = yield* TransactionRegistryService
+  yield* registry.addStore("users")
+  yield* registry.addStore("posts")
+})
+```
+
+### storeNames
+
+```typescript
+storeNames: Effect.Effect<Array<string>, never, never>
+```
+
+Returns the list of currently registered object store names.
+
+<ResponseField name="return" type="Effect.Effect<Array<string>, never, never>">
+  Effect that produces an array of registered store names
+</ResponseField>
+
+**Example**
+
+```typescript
+import { TransactionRegistryService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+const program = Effect.gen(function* () {
+  const registry = yield* TransactionRegistryService
+  yield* registry.addStore("users")
+  yield* registry.addStore("posts")
+  
+  const stores = yield* registry.storeNames
+  console.log(stores) // ["users", "posts"]
+})
+```
+
+### setPermissions
+
+```typescript
+setPermissions: (permissions: "readonly" | "readwrite") => Effect.Effect<void, never, never>
+```
+
+Sets the transaction mode (permissions) for the next transaction.
+
+<ParamField path="permissions" type="'readonly' | 'readwrite'" required>
+  The transaction mode to set
+  - `"readonly"`: Read-only access to object stores
+  - `"readwrite"`: Read and write access to object stores
+</ParamField>
+
+<ResponseField name="return" type="Effect.Effect<void, never, never>">
+  Effect that sets the permissions
+</ResponseField>
+
+**Example**
+
+```typescript
+import { TransactionRegistryService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+const program = Effect.gen(function* () {
+  const registry = yield* TransactionRegistryService
+  yield* registry.setPermissions("readwrite")
+})
+```
+
+### makeTransaction
+
+```typescript
+makeTransaction: () => Effect.Effect<IDBTransaction, IDBTransactionError, never>
+```
+
+Creates a new native IDBTransaction with the currently registered stores and permissions.
+
+<ResponseField name="return" type="Effect.Effect<IDBTransaction, IDBTransactionError, never>">
+  Effect that produces a native IDBTransaction instance
+</ResponseField>
+
+**Errors**
+- Throws `IDBTransactionError` if transaction creation fails
+
+**Example**
+
+```typescript
+import { TransactionRegistryService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+const program = Effect.gen(function* () {
+  const registry = yield* TransactionRegistryService
+  
+  yield* registry.addStore("users")
+  yield* registry.setPermissions("readonly")
+  
+  const txn = yield* registry.makeTransaction()
+  console.log(txn.mode) // "readonly"
+  console.log(Array.from(txn.objectStoreNames)) // ["users"]
+})
+```
+
+### useObjectStore
+
+```typescript
+useObjectStore: (storeName: string) => Effect.Effect<IDBObjectStore, IDBTransactionError, never>
+```
+
+Retrieves a native IDBObjectStore from the transaction. If the transaction hasn't been created yet, it will be created automatically.
+
+<ParamField path="storeName" type="string" required>
+  The name of the object store to retrieve
+</ParamField>
+
+<ResponseField name="return" type="Effect.Effect<IDBObjectStore, IDBTransactionError, never>">
+  Effect that produces a native IDBObjectStore instance
+</ResponseField>
+
+**Errors**
+- Throws `IDBTransactionError` if:
+  - The object store doesn't exist
+  - The object store wasn't registered in the transaction scope
+  - The transaction has finished
+
+**Example**
+
+```typescript
+import { TransactionRegistryService } from "@effect/indexeddb"
+import { Effect } from "effect"
+
+const program = Effect.gen(function* () {
+  const registry = yield* TransactionRegistryService
+  
+  yield* registry.addStore("users")
+  yield* registry.setPermissions("readwrite")
+  
+  const store = yield* registry.useObjectStore("users")
+  console.log(store.name) // "users"
+})
+```
+
+## Implementation Details
+
+### State Management
+
+The registry maintains three pieces of state using Effect Refs:
+
+1. **Store Names**: A `Set<string>` of registered object store names
+2. **Permissions**: Current transaction mode (`"readonly"` or `"readwrite"`)
+3. **Live Transaction**: Reference to the current native `IDBTransaction` (null if not started)
+
+### Transaction Lifecycle
+
+1. Object stores are registered via `addStore()`
+2. Permissions are set via `setPermissions()`
+3. Transaction is created lazily when:
+   - `makeTransaction()` is called explicitly, or
+   - `useObjectStore()` is called and no transaction exists yet
+4. Transaction creation records history in the database service's transaction history ref
+
+### Lazy Transaction Creation
+
+The registry uses a lazy transaction creation strategy. The transaction is only created when an object store is actually accessed, allowing all store registrations to complete first.
+
+```typescript
+// Transaction isn't created yet
+yield* registry.addStore("users")
+yield* registry.addStore("posts")
+yield* registry.setPermissions("readonly")
+
+// Transaction is created now when first store is accessed
+const userStore = yield* registry.useObjectStore("users")
+
+// Same transaction is reused
+const postStore = yield* registry.useObjectStore("posts")
+```
+
+## See Also
+
+- [IDBTransactionService(transaction-service) - High-level transaction service
+- [IDBTransactionError](/api/transaction-service#idbtransactionerror) - Transaction error type

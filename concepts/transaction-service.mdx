@@ -1,0 +1,378 @@
+---
+title: Transaction Service
+description: Understanding IDBTransactionService and transaction scoping in Effect IndexedDB
+---
+
+## What is IDBTransactionService?
+
+The `IDBTransactionService` provides a type-safe, Effect-based interface for managing IndexedDB transactions. It automatically handles transaction lifecycle, scope management, and object store registration, eliminating the complexity of manual transaction coordination.
+
+## Why Use Transactions?
+
+In IndexedDB, all data operations must occur within a transaction. Transactions provide:
+
+- **Atomicity** - All operations succeed or fail together
+- **Isolation** - Concurrent transactions don't interfere with each other
+- **Consistency** - Database remains in a valid state
+- **Automatic cleanup** - Transactions commit or abort automatically
+
+## Transaction Modes
+
+Effect IndexedDB provides two pre-configured transaction layers:
+
+### ReadOnly Transactions
+
+Use for read operations (get, getAll, count):
+
+```typescript
+import { Effect } from "effect"
+import { IDBTransactionService } from "@effect-use/idb-services"
+
+const readProgram = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  
+  const users = yield* txn.objectStore("users")
+  const allUsers = yield* users.getAll()
+  
+  return allUsers
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly)
+)
+```
+
+### ReadWrite Transactions
+
+Required for write operations (add, put, delete, clear):
+
+```typescript
+import { Effect } from "effect"
+import { IDBTransactionService } from "@effect-use/idb-services"
+
+const writeProgram = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  
+  const users = yield* txn.objectStore("users")
+  yield* users.add({ name: "Alice", email: "alice@example.com" })
+  yield* users.add({ name: "Bob", email: "bob@example.com" })
+  
+  // Transaction automatically commits when effect succeeds
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+```
+
+## Core API
+
+### Accessing Object Stores
+
+The primary method for working with data is through `objectStore`:
+
+```typescript
+const program = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  
+  // Get an object store within this transaction
+  const users = yield* txn.objectStore("users")
+  const posts = yield* txn.objectStore("posts")
+  
+  // Perform operations
+  const user = yield* users.get(1)
+  const userPosts = yield* posts.getAll()
+  
+  return { user, posts: userPosts }
+})
+```
+
+<ResponseField name="objectStore" type="<StoreShape, Config>(storeName: string) => Effect<ObjectStoreService>">
+  Returns a proxy service for the specified object store, registering it with the transaction
+</ResponseField>
+
+### Direct Transaction Access
+
+For advanced use cases, access the raw transaction:
+
+```typescript
+const program = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  
+  yield* txn.use((rawTxn) => 
+    Effect.gen(function* () {
+      console.log("Transaction mode:", rawTxn.mode)
+      console.log("Object stores:", rawTxn.objectStoreNames)
+      
+      // Access raw transaction methods
+      const store = rawTxn.objectStore("users")
+      // ...
+    })
+  )
+})
+```
+
+<ResponseField name="use" type="(cb: (txn: IDBTransaction) => Effect<A, E, R>) => Effect<A, E, R>">
+  Provides access to the raw `IDBTransaction` for advanced operations
+</ResponseField>
+
+## Transaction Registry
+
+Under the hood, the `TransactionRegistryService` manages transaction state:
+
+- **Store Registration** - Tracks which object stores are needed
+- **Lazy Initialization** - Transaction only starts when first store is accessed
+- **Permission Management** - Enforces readonly vs readwrite modes
+- **History Tracking** - Records transaction parameters for debugging
+
+```typescript
+// Internal registry behavior (automatic)
+const registry = yield* TransactionRegistryService
+
+// Register stores before transaction starts
+yield* registry.addStore("users")
+yield* registry.addStore("posts")
+
+// Transaction is created with all registered stores
+const txn = yield* registry.makeTransaction()
+```
+
+## Transaction Lifecycle
+
+Transactions follow an automatic lifecycle:
+
+1. **Registration Phase** - Object stores are registered as you call `objectStore()`
+2. **Initialization** - Transaction starts on first actual operation
+3. **Active Phase** - Operations execute within the transaction
+4. **Completion** - Transaction commits on success or aborts on error
+
+```typescript
+const program = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  
+  // Registration phase - no transaction yet
+  const users = yield* txn.objectStore("users")
+  const posts = yield* txn.objectStore("posts")
+  
+  // Transaction starts here on first operation
+  yield* users.add({ name: "Alice" })
+  
+  // Active phase - same transaction
+  yield* posts.add({ title: "Hello World", authorId: 1 })
+  
+  // Completion - automatically commits if no errors
+})
+```
+
+## Multi-Store Transactions
+
+Work with multiple object stores in a single transaction:
+
+```typescript
+import { Effect } from "effect"
+import { IDBTransactionService } from "@effect-use/idb-services"
+
+const transferData = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  
+  const source = yield* txn.objectStore("sourceStore")
+  const destination = yield* txn.objectStore("destinationStore")
+  
+  // All operations in the same transaction
+  const items = yield* source.getAll()
+  
+  yield* Effect.forEach(items, (item) => 
+    destination.add(item)
+  )
+  
+  yield* source.clear()
+  
+  // Either all operations succeed or all are rolled back
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+```
+
+## Error Handling
+
+Transactions automatically abort on errors:
+
+```typescript
+import { Effect } from "effect"
+import { 
+  IDBTransactionService,
+  IDBObjectStoreAddError 
+} from "@effect-use/idb-services"
+
+const safeWrite = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore("users")
+  
+  yield* users.add({ id: 1, name: "Alice" })
+  yield* users.add({ id: 1, name: "Bob" }) // Duplicate key!
+  
+  // Transaction aborts, first insert is rolled back
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite),
+  Effect.catchTag("IDBObjectStoreAddError", (error) =>
+    Effect.gen(function* () {
+      console.error("Add failed:", error.message)
+      console.error("Cause:", error.cause.name) // "ConstraintError"
+      // Handle the error
+    })
+  )
+)
+```
+
+## Transaction Parameters
+
+You can customize transaction parameters:
+
+```typescript
+const program = Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  
+  // Use with custom parameters
+  yield* txn.use(
+    (rawTxn) => {
+      // Your transaction logic
+      return Effect.succeed(rawTxn.mode)
+    },
+    {
+      storeNames: ["users", "posts"],
+      mode: "readwrite",
+      options: { durability: "strict" }
+    }
+  )
+})
+```
+
+<ParamField path="storeNames" type="Array<string>">
+  Object stores to include in the transaction
+</ParamField>
+
+<ParamField path="mode" type="'readonly' | 'readwrite'">
+  Transaction mode
+</ParamField>
+
+<ParamField path="options" type="IDBTransactionOptions">
+  Additional transaction options like durability
+</ParamField>
+
+## Scoped Transactions
+
+Transactions are scoped to the Effect they run in:
+
+```typescript
+import { Effect, Layer } from "effect"
+import { IDBDatabaseService, IDBTransactionService } from "@effect-use/idb-services"
+
+// Each invocation gets its own transaction
+const getUser = (id: number) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  const users = yield* txn.objectStore("users")
+  return yield* users.get(id)
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly)
+)
+
+// Combine multiple operations in one transaction
+const getUserWithPosts = (userId: number) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  
+  const users = yield* txn.objectStore("users")
+  const posts = yield* txn.objectStore("posts")
+  
+  const user = yield* users.get(userId)
+  const userPosts = yield* posts.getAll()
+  
+  return { user, posts: userPosts }
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadOnly)
+)
+
+// Run with database layer
+const program = Effect.gen(function* () {
+  // Two separate transactions
+  const user1 = yield* getUser(1)
+  const user2 = yield* getUser(2)
+  
+  // One transaction with multiple stores
+  const userWithPosts = yield* getUserWithPosts(1)
+  
+  return { user1, user2, userWithPosts }
+}).pipe(
+  Effect.provide(DatabaseLive)
+)
+```
+
+## Fresh Layers
+
+For parallel transactions, use fresh layers (future feature):
+
+```typescript
+// Note: Fresh layer support planned for parallel transactions
+// This ensures each transaction gets its own isolated scope
+```
+
+## Complete Example
+
+```typescript
+import { Effect } from "effect"
+import { 
+  IDBDatabaseService,
+  IDBTransactionService 
+} from "@effect-use/idb-services"
+
+interface User {
+  id?: number
+  name: string
+  email: string
+}
+
+interface Post {
+  id?: number
+  title: string
+  authorId: number
+}
+
+// Create user and their first post atomically
+const createUserWithPost = (
+  user: User,
+  post: Omit<Post, "authorId">
+) => Effect.gen(function* () {
+  const txn = yield* IDBTransactionService
+  
+  const users = yield* txn.objectStore<User>("users")
+  const posts = yield* txn.objectStore<Post>("posts")
+  
+  // Add user and get the generated ID
+  const userId = yield* users.add(user)
+  
+  // Add post with the user's ID
+  yield* posts.add({
+    ...post,
+    authorId: userId as number
+  })
+  
+  return userId
+}).pipe(
+  Effect.provide(IDBTransactionService.ReadWrite)
+)
+
+// Usage
+const program = Effect.gen(function* () {
+  const userId = yield* createUserWithPost(
+    { name: "Alice", email: "alice@example.com" },
+    { title: "My First Post" }
+  )
+  
+  console.log("Created user:", userId)
+}).pipe(
+  Effect.provide(DatabaseLive)
+)
+
+Effect.runPromise(program)
+```
+
+## Related
+
+- [Database Service](/concepts/database-service) - Database connection management
+- [Object Store Service](/concepts/object-store-service) - Store operations
+- [Error Handling](/concepts/error-handling) - Transaction error types

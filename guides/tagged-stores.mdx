@@ -1,0 +1,426 @@
+---
+title: 'Tagged Object Stores'
+description: 'Create reusable object store services with custom methods and business logic'
+---
+
+Tagged object stores provide a way to encapsulate object store configuration and business logic into reusable service classes. This approach makes your code more maintainable and enables you to create domain-specific methods.
+
+## What You'll Learn
+
+By the end of this guide, you'll know how to:
+- Create tagged object store services
+- Add custom methods to object stores
+- Use built-in layer helpers for transactions
+- Compose multiple object stores in a single transaction
+
+## Basic Tagged Store
+
+The `TaggedIDBObjectStoreService` class creates a service that combines store configuration with custom methods.
+
+```typescript
+import { Effect } from "effect"
+import { TaggedIDBObjectStoreService } from "effect-indexeddb"
+
+interface Contact {
+  id?: number
+  name: string
+  email: string
+  createdAt: string
+}
+
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: {
+        keyPath: "id",
+        autoIncrement: true
+      },
+      indexes: [
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email" }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+```
+
+### Type Parameters
+
+The `TaggedIDBObjectStoreService` accepts two type parameters:
+
+1. **Self**: The class name (for proper typing)
+2. **DataShape**: The TypeScript interface representing your data (optional, defaults to `unknown`)
+
+```typescript
+class ContactObjectStore extends TaggedIDBObjectStoreService<
+  ContactObjectStore, // Self
+  Contact           // DataShape
+>()
+```
+
+## Adding Custom Methods
+
+The `makeServiceEffect` function receives the base service and returns an Effect that succeeds with your custom service shape.
+
+```typescript
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email" }
+      ]
+    },
+    makeServiceEffect: (baseService) =>
+      Effect.succeed({
+        ...baseService,
+        
+        // Custom method to find by email
+        findByEmail: (email: string) =>
+          Effect.gen(function*() {
+            const emailIndex = yield* baseService.index("by_email")
+            return yield* emailIndex.get<Contact>(email)
+          }),
+        
+        // Custom method to add with timestamp
+        addWithTimestamp: (contact: Omit<Contact, "createdAt">) =>
+          baseService.add({
+            ...contact,
+            createdAt: new Date().toISOString()
+          })
+      })
+  }
+) {}
+```
+
+Now you can use your custom methods:
+
+```typescript
+const program = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  // Use custom method
+  yield* contactStore.addWithTimestamp({
+    name: "Alice",
+    email: "alice@example.com"
+  })
+  
+  // Use another custom method
+  const contact = yield* contactStore.findByEmail("alice@example.com")
+  
+  return contact
+})
+```
+
+## Complex Business Logic
+
+You can implement complex operations that use multiple base service methods:
+
+```typescript
+class ContactObjectStore extends TaggedIDBObjectStoreService<ContactObjectStore, Contact>()(
+  "ContactObjectStore",
+  {
+    storeConfig: {
+      name: "contacts",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_name", keyPath: "name" },
+        { name: "by_email", keyPath: "email" }
+      ]
+    },
+    makeServiceEffect: (baseService) =>
+      Effect.succeed({
+        ...baseService,
+        
+        // Add two contacts as mutual friends
+        addAsMutuals: (contactA: Contact, contactB: Contact) =>
+          Effect.gen(function*() {
+            // Add first contact
+            const keyA = yield* baseService.add(contactA)
+            
+            // Add second contact with first as friend
+            const friends = new Set(contactB.friends)
+            friends.add(keyA as number)
+            const keyB = yield* baseService.add({
+              ...contactB,
+              friends: Array.from(friends)
+            })
+            
+            // Update first contact with second as friend
+            yield* baseService.put({
+              ...contactA,
+              id: keyA,
+              friends: [keyB as number]
+            })
+            
+            return { keyA: keyA as number, keyB: keyB as number }
+          })
+      })
+  }
+) {}
+```
+
+Using the custom method:
+
+```typescript
+const program = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  
+  const alice = {
+    name: "Alice",
+    email: "alice@example.com",
+    createdAt: new Date().toISOString()
+  }
+  
+  const bob = {
+    name: "Bob",
+    email: "bob@example.com",
+    createdAt: new Date().toISOString()
+  }
+  
+  // Adds both contacts and creates mutual friendship
+  const { keyA, keyB } = yield* contactStore.addAsMutuals(alice, bob)
+  
+  return { keyA, keyB }
+})
+```
+
+## Built-in Layer Helpers
+
+Tagged stores come with convenient layer properties:
+
+### Config
+
+Access the store configuration:
+
+```typescript
+const config = ContactObjectStore.Config
+// Returns the storeConfig object
+```
+
+### WithReadWrite
+
+Provides the store service with a read-write transaction:
+
+```typescript
+const program = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  yield* contactStore.add({ name: "Alice", email: "alice@example.com", createdAt: new Date().toISOString() })
+})
+
+// Provide with read-write transaction
+Effect.runPromise(
+  program.pipe(
+    Effect.provide(
+      Layer.provide(
+        ContactObjectStore.WithReadWrite,
+        AppDatabase
+      )
+    )
+  )
+)
+```
+
+### WithReadOnly
+
+Provides the store service with a read-only transaction:
+
+```typescript
+const program = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  return yield* contactStore.getAll<Contact>()
+})
+
+// Provide with read-only transaction
+Effect.runPromise(
+  program.pipe(
+    Effect.provide(
+      Layer.provide(
+        ContactObjectStore.WithReadOnly,
+        AppDatabase
+      )
+    )
+  )
+)
+```
+
+### WithFreshReadWrite / WithFreshReadOnly
+
+Creates a fresh transaction layer (useful for parallel transactions):
+
+```typescript
+const program = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  const noteStore = yield* NoteObjectStore
+  
+  yield* contactStore.add({ name: "Alice", email: "alice@example.com", createdAt: new Date().toISOString() })
+  yield* noteStore.add({ title: "Note", content: "Content", createdAt: Date.now() })
+})
+
+// Each store gets its own transaction
+Effect.runPromise(
+  program.pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        ContactObjectStore.WithFreshReadWrite,
+        NoteObjectStore.WithFreshReadWrite
+      ).pipe(Layer.provide(AppDatabase))
+    )
+  )
+)
+```
+
+<Note>
+  Using fresh layers creates separate transactions for each store. This is useful for parallel operations but means operations won't be atomic across stores.
+</Note>
+
+## Composing Multiple Stores
+
+You can use multiple tagged stores in a single transaction:
+
+```typescript
+interface Note {
+  id?: number
+  content: string
+  createdAt: number
+  sharedContacts?: Array<number>
+}
+
+class NotesObjectStore extends TaggedIDBObjectStoreService<NotesObjectStore, Note>()(
+  "NotesObjectStore",
+  {
+    storeConfig: {
+      name: "notes",
+      params: { keyPath: "id", autoIncrement: true },
+      indexes: [
+        { name: "by_createdAt", keyPath: "createdAt" },
+        { name: "by_sharedContacts", keyPath: "sharedContacts", options: { multiEntry: true } }
+      ]
+    },
+    makeServiceEffect: (baseService) => Effect.succeed(baseService)
+  }
+) {}
+
+const createSharedNote = Effect.gen(function*() {
+  const contactStore = yield* ContactObjectStore
+  const notesStore = yield* NotesObjectStore
+  
+  // Create contacts
+  const aliceId = yield* contactStore.add({
+    name: "Alice",
+    email: "alice@example.com",
+    createdAt: new Date().toISOString()
+  })
+  
+  const bobId = yield* contactStore.add({
+    name: "Bob",
+    email: "bob@example.com",
+    createdAt: new Date().toISOString()
+  })
+  
+  // Create note shared with both
+  const noteId = yield* notesStore.add({
+    content: "Meeting tomorrow",
+    createdAt: Date.now(),
+    sharedContacts: [aliceId as number, bobId as number]
+  })
+  
+  return noteId
+})
+
+// Provide both stores with the same transaction
+const AppDatabase = IDBDatabaseService.makeLive({
+  name: "app-database",
+  version: 1,
+  autoObjectStores: [ContactObjectStore, NotesObjectStore]
+})
+
+Effect.runPromise(
+  createSharedNote.pipe(
+    Effect.provide(
+      Layer.provide(
+        Layer.merge(
+          ContactObjectStore.WithReadWrite,
+          NotesObjectStore.WithReadWrite
+        ),
+        AppDatabase
+      )
+    )
+  )
+)
+```
+
+<Note>
+  When you merge store layers with the same transaction mode, they share a single transaction. This ensures atomicity: either all operations succeed or all fail together.
+</Note>
+
+## Alternative: Using Context.Tag
+
+If you prefer more control, you can use Effect's `Context.Tag` with `IDBObjectStoreService`:
+
+```typescript
+import { Context, Effect, Layer } from "effect"
+import { IDBObjectStoreService, type IDBObjectStoreConfig } from "effect-indexeddb"
+import { IDBTransactionService } from "effect-indexeddb"
+
+const makeCustomNotesStoreEffect = Effect.gen(function*() {
+  const baseService = yield* IDBObjectStoreService
+  return {
+    ...baseService,
+    addWithTimestamp: (note: Omit<Note, "createdAt">) =>
+      baseService.add({ ...note, createdAt: Date.now() })
+  }
+})
+
+class NoteObjectStore extends Context.Tag("NoteObjectStore")<
+  NoteObjectStore,
+  Effect.Effect.Success<typeof makeCustomNotesStoreEffect>
+>() {
+  static readonly Config: IDBObjectStoreConfig = {
+    name: "notes",
+    params: { keyPath: "id", autoIncrement: true },
+    indexes: [
+      { name: "by_content", keyPath: "content" },
+      { name: "by_createdAt", keyPath: "createdAt" }
+    ]
+  }
+  
+  static readonly Default = Layer.effect(NoteObjectStore, makeCustomNotesStoreEffect).pipe(
+    Layer.provide(IDBObjectStoreService.make(this.Config.name))
+  )
+  
+  static readonly WithReadWrite = Layer.provide(
+    NoteObjectStore.Default,
+    IDBTransactionService.ReadWrite
+  )
+  
+  static readonly WithReadOnly = Layer.provide(
+    NoteObjectStore.Default,
+    IDBTransactionService.ReadOnly
+  )
+}
+```
+
+This approach gives you the same capabilities with more explicit control over layer construction.
+
+## Best Practices
+
+1. **Keep business logic in custom methods**: Encapsulate complex operations in named methods rather than scattering logic throughout your application.
+
+2. **Type your data**: Always provide the data shape type parameter for better TypeScript support.
+
+3. **Share transactions when needed**: Merge store layers to ensure atomic operations across multiple stores.
+
+4. **Use appropriate transaction modes**: Use `WithReadOnly` for queries and `WithReadWrite` for mutations.
+
+## Next Steps
+
+- Learn about [working with indexes](/guides/indexes) for efficient queries
+- Explore [schema migrations](/guides/migrations) for database upgrades
+- Review the [API reference](../api/tagged-object-store) for complete details
