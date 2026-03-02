@@ -28,7 +28,7 @@ static make(config: IDBDatabaseConfig): Layer<IDBDatabaseService, IDBDatabaseOpe
 **Example:**
 
 ```typescript
-import { IDBDatabaseService } from "@effect/indexeddb"
+import { IDBDatabaseService } from "effect-indexeddb"
 import { Effect, Layer } from "effect"
 
 const DatabaseLayer = IDBDatabaseService.make({
@@ -96,7 +96,7 @@ static makeTest(
 
 ```typescript
 import "fake-indexeddb/auto"
-import { IDBDatabaseService } from "@effect/indexeddb"
+import { IDBDatabaseService } from "effect-indexeddb"
 
 const TestDatabaseLayer = IDBDatabaseService.makeTest(
   { name: "test-db", version: 1 },
@@ -139,7 +139,7 @@ use<A, E, R>(
 **Example:**
 
 ```typescript
-import { IDBDatabaseService } from "@effect/indexeddb"
+import { IDBDatabaseService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 const program = Effect.gen(function* () {
@@ -172,7 +172,7 @@ static readonly Live: Layer<IDBFactoryService>
 **Example:**
 
 ```typescript
-import { IDBFactoryService } from "@effect/indexeddb"
+import { IDBFactoryService } from "effect-indexeddb"
 import { Layer } from "effect"
 
 const AppLayer = Layer.provide(
@@ -197,7 +197,7 @@ static makeTest(idbFactory: IDBFactory): Layer<IDBFactoryService>
 
 ```typescript
 import "fake-indexeddb/auto"
-import { IDBFactoryService } from "@effect/indexeddb"
+import { IDBFactoryService } from "effect-indexeddb"
 
 const TestFactoryLayer = IDBFactoryService.makeTest(indexedDB)
 ```
@@ -367,3 +367,55 @@ useTransaction<A, E, R>(
 <ParamField path="cb" type="function" required>
   Callback that receives the raw IDBTransaction instance
 </ParamField>
+
+---
+
+## IDBFactoryImplementation
+
+Low-level service that provides the browser's `IDBFactory` implementation. This is typically used internally by `IDBFactoryService` but can be customized for testing or non-browser environments.
+
+### Static Properties
+
+#### `Browser`
+
+Layer that provides the browser's native `window.indexedDB` implementation.
+
+```typescript
+static readonly Browser: Layer<IDBFactoryImplementation>
+```
+
+**Example:**
+
+```typescript
+import { IDBFactoryImplementation } from "effect-indexeddb"
+import { Layer } from "effect"
+
+// Manually compose with browser implementation
+const myLayer = Layer.provide(someLayer, IDBFactoryImplementation.Browser)
+```
+
+#### `makeExternal`
+
+Creates a layer with a custom `IDBFactory` implementation (useful for testing with fake-indexeddb).
+
+```typescript
+static makeExternal(indexedDB: IDBFactory): Layer<IDBFactoryImplementation>
+```
+
+<ParamField path="indexedDB" type="IDBFactory" required>
+  Custom IDBFactory implementation to use
+</ParamField>
+
+**Example:**
+
+```typescript
+import { IDBFactoryImplementation } from "effect-indexeddb"
+import { indexedDB } from "fake-indexeddb"
+
+// Use fake-indexeddb for testing
+const TestLayer = IDBFactoryImplementation.makeExternal(indexedDB)
+```
+
+<Note>
+  Most users won't need to use `IDBFactoryImplementation` directly. Use `IDBDatabaseService.makeLive()` for browser environments and `IDBDatabaseService.makeTest()` for testing.
+</Note>

@@ -24,7 +24,7 @@ Creates the live layer for the transaction registry service.
 **Example**
 
 ```typescript
-import { TransactionRegistryService } from "@effect/indexeddb"
+import { TransactionRegistryService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 const program = Effect.gen(function* () {
@@ -58,7 +58,7 @@ Registers an object store name to be included in the transaction.
 **Example**
 
 ```typescript
-import { TransactionRegistryService } from "@effect/indexeddb"
+import { TransactionRegistryService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 const program = Effect.gen(function* () {
@@ -83,7 +83,7 @@ Returns the list of currently registered object store names.
 **Example**
 
 ```typescript
-import { TransactionRegistryService } from "@effect/indexeddb"
+import { TransactionRegistryService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 const program = Effect.gen(function* () {
@@ -117,7 +117,7 @@ Sets the transaction mode (permissions) for the next transaction.
 **Example**
 
 ```typescript
-import { TransactionRegistryService } from "@effect/indexeddb"
+import { TransactionRegistryService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 const program = Effect.gen(function* () {
@@ -144,7 +144,7 @@ Creates a new native IDBTransaction with the currently registered stores and per
 **Example**
 
 ```typescript
-import { TransactionRegistryService } from "@effect/indexeddb"
+import { TransactionRegistryService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 const program = Effect.gen(function* () {
@@ -184,7 +184,7 @@ Retrieves a native IDBObjectStore from the transaction. If the transaction hasn'
 **Example**
 
 ```typescript
-import { TransactionRegistryService } from "@effect/indexeddb"
+import { TransactionRegistryService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 const program = Effect.gen(function* () {

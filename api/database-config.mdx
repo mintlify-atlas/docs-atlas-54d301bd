@@ -266,7 +266,7 @@ type IDBObjectStoreIndexParams = {
 ### Basic Configuration
 
 ```typescript
-import { IDBDatabaseService } from "@effect/indexeddb"
+import { IDBDatabaseService } from "effect-indexeddb"
 
 const BasicDatabaseLayer = IDBDatabaseService.makeLive({
   name: "my-app-db",
@@ -277,7 +277,7 @@ const BasicDatabaseLayer = IDBDatabaseService.makeLive({
 ### With Auto Object Stores
 
 ```typescript
-import { IDBDatabaseService } from "@effect/indexeddb"
+import { IDBDatabaseService } from "effect-indexeddb"
 
 const DatabaseLayer = IDBDatabaseService.makeLive({
   name: "my-app-db",
@@ -306,7 +306,7 @@ const DatabaseLayer = IDBDatabaseService.makeLive({
 ### With Custom Upgrade Logic
 
 ```typescript
-import { IDBDatabaseService } from "@effect/indexeddb"
+import { IDBDatabaseService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 const DatabaseLayer = IDBDatabaseService.makeLive({

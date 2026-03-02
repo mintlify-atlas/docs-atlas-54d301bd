@@ -10,7 +10,7 @@ description: 'Service for performing CRUD operations on IndexedDB object stores'
 ## Creating a Service
 
 ```typescript
-import { IDBObjectStoreService } from "@effect/indexeddb"
+import { IDBObjectStoreService } from "effect-indexeddb"
 import { Layer } from "effect"
 
 const storeLayer = IDBObjectStoreService.make("myStoreName")
@@ -227,7 +227,7 @@ A list of the names of indexes on the object store.
 ## Example Usage
 
 ```typescript
-import { IDBObjectStoreService } from "@effect/indexeddb"
+import { IDBObjectStoreService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 interface Contact {

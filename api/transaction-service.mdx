@@ -20,7 +20,7 @@ Creates a layer for read-only transactions.
 **Example**
 
 ```typescript
-import { IDBTransactionService } from "@effect/indexeddb"
+import { IDBTransactionService } from "effect-indexeddb"
 import { Effect, Layer } from "effect"
 
 const program = Effect.gen(function* () {
@@ -44,7 +44,7 @@ Creates a layer for read-write transactions.
 **Example**
 
 ```typescript
-import { IDBTransactionService } from "@effect/indexeddb"
+import { IDBTransactionService } from "effect-indexeddb"
 import { Effect, Layer } from "effect"
 
 const program = Effect.gen(function* () {
@@ -97,7 +97,7 @@ Executes a callback with access to a native IDBTransaction instance.
 **Example**
 
 ```typescript
-import { IDBTransactionService } from "@effect/indexeddb"
+import { IDBTransactionService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 const program = Effect.gen(function* () {
@@ -141,7 +141,7 @@ Creates a typed object store service for the specified store name.
 **Example**
 
 ```typescript
-import { IDBTransactionService } from "@effect/indexeddb"
+import { IDBTransactionService } from "effect-indexeddb"
 import { Effect } from "effect"
 
 interface User {
@@ -202,7 +202,7 @@ Thrown when transaction operations fail.
 **Example Error Handling**
 
 ```typescript
-import { IDBTransactionService, IDBTransactionError } from "@effect/indexeddb"
+import { IDBTransactionService, IDBTransactionError } from "effect-indexeddb"
 import { Effect } from "effect"
 
 const program = Effect.gen(function* () {

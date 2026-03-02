@@ -32,10 +32,19 @@ class IDBDatabaseOpenError extends Data.TaggedError("IDBDatabaseOpenError")<{
 
 **Example:**
 ```typescript
-import { IDBDatabase } from "@effect/indexeddb"
+import { IDBDatabaseService } from "effect-indexeddb"
 import { Effect, Match } from "effect"
 
-const program = IDBDatabase.open({ name: "mydb", version: 1 }).pipe(
+const DatabaseLayer = IDBDatabaseService.makeLive({ 
+  name: "mydb", 
+  version: 1 
+})
+
+const program = Effect.scoped(Effect.gen(function* () {
+  const db = yield* IDBDatabaseService
+  return db
+})).pipe(
+  Effect.provide(DatabaseLayer),
   Effect.catchTag("IDBDatabaseOpenError", (error) => {
     return Match.value(error.cause.name).pipe(
       Match.when("QuotaExceededError", () => 
@@ -70,10 +79,14 @@ class IDBDatabaseCreateObjectStoreError extends Data.TaggedError("IDBDatabaseCre
 
 **Example:**
 ```typescript
-const program = IDBDatabase.upgrade((db) => 
-  db.createObjectStore("users", { keyPath: "id" })
-).pipe(
-  Effect.catchTag("IDBDatabaseCreateObjectStoreError", (error) => {
+import { IDBDatabaseService } from "effect-indexeddb"
+
+const DatabaseLayer = IDBDatabaseService.makeLive({
+  name: "mydb",
+  version: 2,
+  onUpgradeNeeded: (upgradeService) => ({
+    2: upgradeService.createObjectStore("users", { keyPath: "id" }).pipe(
+      Effect.catchTag("IDBDatabaseCreateObjectStoreError", (error) => {
     console.error("Failed to create store:", error.cause.name)
     return Effect.succeed(undefined)
   })
