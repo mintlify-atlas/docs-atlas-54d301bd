@@ -1,0 +1,121 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Effect IndexedDB",
+  "projectDescription": "An Effect TS wrapper around IndexedDB with powerful error handling and composability for local-first applications",
+  "theme": "palm",
+  "primaryColor": "#7C3AED",
+  "lightColor": "#A78BFA",
+  "darkColor": "#5B21B6",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/database-service",
+              "concepts/transaction-service",
+              "concepts/object-store-service",
+              "concepts/error-handling"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/basic-operations",
+              "guides/tagged-stores",
+              "guides/indexes",
+              "guides/migrations"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Database",
+            "pages": [
+              "api/database-service",
+              "api/database-config"
+            ]
+          },
+          {
+            "group": "Transactions",
+            "pages": [
+              "api/transaction-service",
+              "api/transaction-registry"
+            ]
+          },
+          {
+            "group": "Object Stores",
+            "pages": [
+              "api/object-store-service",
+              "api/tagged-object-store",
+              "api/index-service"
+            ]
+          },
+          {
+            "group": "Errors",
+            "pages": [
+              "api/error-types"
+            ]
+          },
+          {
+            "group": "Utilities",
+            "pages": [
+              "api/runtime"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Effect-based error handling with typed errors",
+    "Resource-safe transaction management",
+    "Object-store-first API design",
+    "Tagged services for custom business logic",
+    "Automatic schema migrations",
+    "Type-safe operations with TypeScript",
+    "Composable Effect operations"
+  ],
+  "publicApiSurface": [
+    "IDBDatabaseService",
+    "IDBDatabaseConfig",
+    "IDBFactoryService",
+    "IDBFactoryImplementation",
+    "IDBTransactionService",
+    "IDBTransactionParams",
+    "IDBObjectStoreService",
+    "IDBObjectStoreConfig",
+    "TaggedIDBObjectStoreService",
+    "IDBTransactionError",
+    "IDBDatabaseOpenError",
+    "IDBDatabaseCreateObjectStoreError",
+    "IDBDatabaseDeleteObjectStoreError",
+    "IDBObjectStoreAddError",
+    "IDBObjectStorePutError",
+    "IDBObjectStoreGetError",
+    "IDBObjectStoreGetAllError",
+    "IDBObjectStoreDeleteError",
+    "IDBObjectStoreClearError",
+    "IDBObjectStoreIndexError",
+    "IDBObjectStoreCreateIndexError",
+    "IDBIndexGetError",
+    "IDBIndexGetAllError",
+    "IDBIndexGetKeyError",
+    "IDBIndexGetAllKeysError",
+    "IDBIndexCountError",
+    "createDatabaseRuntime"
+  ]
+}
